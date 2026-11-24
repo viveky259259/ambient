@@ -58,6 +58,8 @@ phone/tool/agy-task.sh phone/tasks/03-relay.md
 phone/tool/agy-task.sh phone/tasks/03-relay.md phone/.loop/feedback-03.md
 ```
 
+`agy-task.sh` re-runs itself from a frozen copy: an edit to it mid-run once broke an agent halfway.
+
 Stop after three rounds. If a round makes the falcon score worse, rewind to the checkpoint and either split the task
 or have Claude write that part.
 

@@ -10,6 +10,13 @@
 # Prints agy's JSON result and saves it to phone/.loop/agy-<task>.json.
 set -euo pipefail
 
+# Bash reads a script as it runs, so editing this file mid-run breaks every agent using it. Run a frozen copy.
+if [[ -z "${AGY_TASK_FROZEN:-}" ]]; then
+  frozen="$(mktemp -t agy-task)"
+  cp "$0" "$frozen"
+  AGY_TASK_FROZEN=1 exec bash "$frozen" "$@"
+fi
+
 TASK="$1"
 FEEDBACK="${2:-}"
 MODEL="${AGY_MODEL:-gemini-4-neon-high}"

@@ -366,7 +366,7 @@ class _PairHero extends StatelessWidget {
         const SizedBox(height: 36),
         const _PairStep(
           number: '01',
-          text: 'Open Ambient on your Mac and open Settings › Phone.',
+          text: 'Open Ambient on your Mac and open Settings › Agents › Phone.',
         ),
         const SizedBox(height: 18),
         const _PairStep(
