@@ -68,6 +68,8 @@ final class Preferences: ObservableObject {
     @Published var answerPermissions: Bool { didSet { savePermissions() } }
     /// Seconds the island waits for an answer before the agent asks in its own way.
     @Published var permissionWait: Int { didSet { savePermissions() } }
+    /// Write each phone review's summary with agy (Gemini). Sends the diff to Google, so it's off by default.
+    @Published var phoneSummaries: Bool { didSet { defaults.set(phoneSummaries, forKey: "phoneSummaries") } }
     private let paths: AmbientPaths
 
     // MARK: - Task board local LLM (local-agent MCP)
@@ -163,6 +165,7 @@ final class Preferences: ObservableObject {
             "voiceSyncCopySeconds": 60,
         ])
         islandEnabled = defaults.bool(forKey: "islandEnabled")
+        phoneSummaries = defaults.bool(forKey: "phoneSummaries")
         islandShowsWorking = defaults.bool(forKey: "islandShowsWorking")
         notificationsEnabled = defaults.bool(forKey: "notificationsEnabled")
         soundsEnabled = defaults.bool(forKey: "soundsEnabled")
