@@ -16,7 +16,7 @@ NAME="$(basename "$TASK" .md)"
 OUT="phone/.loop"
 mkdir -p "$OUT"
 
-ALLOW='{"permissions":{"allow":["command(dart)","command(flutter)","command(falcon)"]}}'
+ALLOW='{"permissions":{"allow":["command(dart)","command(flutter)","command(falcon)","command(phone/tool/gate.sh)"]}}'
 
 read -r -d '' RULES <<'EOF' || true
 You are building part of Ambient Review, a Flutter phone and web app (phone/app), its Dart relay (phone/relay) and

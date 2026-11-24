@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var model: AppModel
     let remote: RemoteCoordinator
+    let phone: PhoneLink
     let wallpaper: LivingWallpaper
     let speech: SpeechController
     let voicePack: VoicePackInstaller
@@ -117,6 +118,7 @@ struct SettingsView: View {
                 switch tab {
                 case .thisMac: AgentsPane(setup: setup)
                 case .otherMachines: RemotePane(model: model, prefs: prefs, remote: remote)
+                case .phone: PhonePane(link: phone, prefs: prefs)
                 }
             }
         case .board:
