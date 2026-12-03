@@ -13,6 +13,7 @@ name: QA
 on:
   push:
     paths: ["Sources/**", "Drivers/**", "Voice/Sources/**", "Resources/**", "Package.swift", "qa/**", "scripts/qa-*.ts"]
+# (The engine shadow step below reads scripts/qa-engine.ts, which "scripts/qa-*.ts" already covers.)
   workflow_dispatch:
     inputs:
       all:
@@ -77,6 +78,17 @@ jobs:
           QA_CONTEXT: ${{ needs.plan.outputs.context }}
           QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: qa/run/ci.sh "${{ needs.plan.outputs.base }}"
+      # Shadow mode: ranks the same change with ocean-platform's blast-radius engine and logs it
+      # beside the cases that ran (~/ambient-qa/engine-shadow/log.jsonl). It never changes what runs
+      # and never fails the job. The engine is built once from this pinned commit and cached.
+      # Measured on this Mac, 4 Dec 2026: build 3.7 s with a warm pnpm store, then 0.5-0.6 s per change.
+      - name: Engine shadow (logged, never changes what runs)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          OCEAN_PLATFORM_PIN: 13e584f7eaf8b1cabf7e4556257f07ee922766d8
+        run: qa/run/engine-shadow.sh "${{ needs.plan.outputs.base }}"
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4
