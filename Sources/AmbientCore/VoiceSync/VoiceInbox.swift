@@ -1,18 +1,39 @@
 import Foundation
 import AmbientContracts
 
-/// A finished voice from another Mac, ready for the library.
+/// A finished voice or a note from another Mac, ready for the library.
 public struct VoiceArrival: Equatable, Sendable {
     public let id: String
     public let machine: MachineRef
     public let recordedAt: Date
     public let seconds: Double
     public let text: String?
-    /// ADTS frames, end to end: a playable `.aac` file.
+    /// ADTS frames, end to end: a playable `.aac` file. Empty for a note.
     public let audio: Data
+    public var isNote = false
 
     public var record: VoiceRecord {
-        VoiceRecord(id: id, direction: .received, peer: machine, recordedAt: recordedAt, seconds: seconds, text: text)
+        VoiceRecord(id: id, direction: .received, peer: machine, recordedAt: recordedAt, seconds: seconds, text: text,
+                    note: isNote)
+    }
+}
+
+/// A file another Mac shared with this one, whole.
+public struct FileArrival: Equatable, Sendable {
+    public let id: String
+    public let machine: MachineRef
+    /// When it was sent, by the sender's clock, but never later than when it arrived.
+    public let sentAt: Date
+    /// As `VoiceLine.fileName` leaves it: one path component that isn't hidden.
+    public let name: String
+    public let data: Data
+
+    public init(id: String, machine: MachineRef, sentAt: Date, name: String, data: Data) {
+        self.id = id
+        self.machine = machine
+        self.sentAt = sentAt
+        self.name = name
+        self.data = data
     }
 }
 
@@ -36,6 +57,11 @@ public enum VoiceInboxEvent: Equatable, Sendable {
     case arrived(VoiceArrival)
     /// Cancelled, refused, or cut off by the link. Stop showing it.
     case ended(id: String)
+    /// Text copied on the other Mac, at `at` by its clock. Whether it goes on this Mac's clipboard is `ClipboardShare`'s
+    /// call.
+    case clipboard(id: String, text: String, at: Date)
+    /// A file, whole.
+    case file(FileArrival)
 }
 
 /// Puts one machine's voices together from their lines, as `RemoteIngest` does for events: no I/O beyond the audit log.
@@ -46,8 +72,9 @@ public final class VoiceInbox {
         /// Ten minutes, which is where the sender stops, and a little room.
         public var maxSeconds: Double = 610
         public var maxBytes = 4 << 20
-        /// Voices a machine may have going at once.
+        /// Voices and files a machine may have going at once.
         public var maxInFlight = 2
+        public var maxFileBytes = VoiceLine.maxFileBytes
         /// A voice that hears nothing for this long on a live link has lost its sender.
         public var silence: TimeInterval = 120
 
@@ -67,6 +94,16 @@ public final class VoiceInbox {
         var seconds: Double { rate.map { Double(frames * 1024) / Double($0) } ?? 0 }
     }
 
+    private struct PendingFile {
+        let start: Int64
+        let sentAt: Date
+        let name: String
+        let bytes: Int
+        var nextChunk = 0
+        var data = Data()
+        var heardAt: Date
+    }
+
     public let machine: MachineRef
     public let hub: String
     public let limits: Limits
@@ -76,6 +113,7 @@ public final class VoiceInbox {
     public private(set) var epoch: String?
     private var seen: Int64
     private var pending: [String: Pending] = [:]
+    private var files: [String: PendingFile] = [:]
     /// Finished, cancelled or refused: never assembled again.
     private var done: Set<String>
     private var throttle: RemoteAuditThrottle
@@ -96,13 +134,15 @@ public final class VoiceInbox {
     public func beginConnection() {
         seen = cursor
         pending = [:]
+        files = [:]
     }
 
     /// The connection is gone: what was coming in is cut off, and comes back whole with the replay.
     public func connectionEnded(now: Date) -> [VoiceInboxEvent] {
         throttle.flush(now: now)
-        let cut = pending.keys.sorted().map { VoiceInboxEvent.ended(id: $0) }
+        let cut = (pending.keys.sorted() + files.keys.sorted()).map { VoiceInboxEvent.ended(id: $0) }
         pending = [:]
+        files = [:]
         seen = cursor
         return cut
     }
@@ -119,6 +159,7 @@ public final class VoiceInbox {
             cursor = 0
             seen = 0
             pending = [:]
+            files = [:]
             self.epoch = epoch
         } else if let epoch {
             self.epoch = epoch
@@ -137,9 +178,27 @@ public final class VoiceInbox {
         guard !done.contains(line.voice) else { return [] }
         let id = line.voice
 
+        if case let .file(at, name, bytes) = line.part {
+            guard pending[id] == nil, files[id] == nil else { return refuse(id, "fileRestart", now: now) }
+            guard pending.count + files.count < limits.maxInFlight else { return refuse(id, "fileBusy", now: now) }
+            guard bytes <= limits.maxFileBytes else { return refuse(id, "fileSize", now: now) }
+            files[id] = PendingFile(start: line.vseq, sentAt: min(at, now), name: name, bytes: bytes, heardAt: now)
+            return []
+        }
+        if files[id] != nil { return receiveFile(line, now: now) }
+        if case let .note(at, text) = line.part {
+            guard pending[id] == nil else { return refuse(id, "voiceRestart", now: now) }
+            done.insert(id)
+            return [.arrived(VoiceArrival(id: id, machine: machine, recordedAt: min(at, now), seconds: 0, text: text,
+                                          audio: Data(), isNote: true))]
+        }
+        if case let .clip(at, text) = line.part {
+            done.insert(id)
+            return [.clipboard(id: id, text: text, at: at)]
+        }
         if case let .start(at) = line.part {
             guard pending[id] == nil else { return refuse(id, "voiceRestart", now: now) }
-            guard pending.count < limits.maxInFlight else { return refuse(id, "voiceBusy", now: now) }
+            guard pending.count + files.count < limits.maxInFlight else { return refuse(id, "voiceBusy", now: now) }
             pending[id] = Pending(start: line.vseq, recordedAt: min(at, now), heardAt: now)
             return [.incoming(id: id, since: now)]
         }
@@ -147,8 +206,10 @@ public final class VoiceInbox {
         guard var voice = pending[id] else { return [] }
         voice.heardAt = now
         switch line.part {
-        case .start:
+        case .start, .note, .clip, .file:
             return []
+        case .chunk:
+            return refuse(id, "voiceOrder", now: now)
         case let .audio(n, data):
             guard n == voice.nextChunk else { return refuse(id, "voiceOrder", now: now) }
             guard let frames = ADTS.frames(in: data) else { return refuse(id, "voiceAudio", now: now) }
@@ -180,11 +241,40 @@ public final class VoiceInbox {
         }
     }
 
-    /// Drops voices whose sender went quiet on a live link. Its next launch cancels them anyway.
+    /// A line for a file that's coming in: its chunks in order, up to the size it said, then its end.
+    private func receiveFile(_ line: VoiceLine, now: Date) -> [VoiceInboxEvent] {
+        let id = line.voice
+        guard var file = files[id] else { return [] }
+        file.heardAt = now
+        switch line.part {
+        case let .chunk(n, data):
+            guard n == file.nextChunk else { return refuse(id, "fileOrder", now: now) }
+            guard file.data.count + data.count <= file.bytes else { return refuse(id, "fileSize", now: now) }
+            file.nextChunk += 1
+            file.data.append(data)
+            files[id] = file
+            return []
+        case .end:
+            files[id] = nil
+            done.insert(id)
+            guard file.data.count == file.bytes else { return refuse(id, "fileShort", now: now) }
+            return [.file(FileArrival(id: id, machine: machine, sentAt: file.sentAt, name: file.name, data: file.data))]
+        case .cancel:
+            files[id] = nil
+            done.insert(id)
+            return [.ended(id: id)]
+        case .start, .audio, .text, .note, .clip, .file:
+            return refuse(id, "fileOrder", now: now)
+        }
+    }
+
+    /// Drops voices and files whose sender went quiet on a live link. Its next launch cancels them anyway.
     public func sweep(now: Date) -> [VoiceInboxEvent] {
-        let quiet = pending.filter { now.timeIntervalSince($0.value.heardAt) > limits.silence }.keys.sorted()
+        let quiet = (pending.filter { now.timeIntervalSince($0.value.heardAt) > limits.silence }.keys.sorted()
+            + files.filter { now.timeIntervalSince($0.value.heardAt) > limits.silence }.keys.sorted())
         guard !quiet.isEmpty else { return [] }
         for id in quiet {
+            files[id] = nil
             pending[id] = nil
             done.insert(id)
             throttle.record(.rejected, machine: machine.id, detail: "voiceSilent", now: now)
@@ -195,12 +285,13 @@ public final class VoiceInbox {
 
     private func refuse(_ id: String, _ code: String, now: Date) -> [VoiceInboxEvent] {
         pending[id] = nil
+        files[id] = nil
         done.insert(id)
         throttle.record(.rejected, machine: machine.id, detail: code, now: now)
         return [.ended(id: id)]
     }
 
     private func advance() {
-        cursor = pending.values.map { $0.start - 1 }.min() ?? seen
+        cursor = (pending.values.map { $0.start - 1 } + files.values.map { $0.start - 1 }).min() ?? seen
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 import AmbientBase
 import AmbientContracts
 
-/// One line of a voice in the sender's outbox, which `follow` streams to the hub it's addressed to. Like a `RemoteEvent`,
+/// One line of a voice, or a whole typed note, in the sender's outbox, which `follow` streams to the hub it's addressed to. Like a `RemoteEvent`,
 /// it can't ask the hub to do anything: the most it can become is a recording in the voice library.
 public struct VoiceLine: Equatable, Sendable {
     public enum Part: Equatable, Sendable {
@@ -15,6 +15,15 @@ public struct VoiceLine: Equatable, Sendable {
         /// Recording ended, with the final transcript when there is one.
         case end(text: String?)
         case cancel
+        /// A typed note, whole on one line: when it was written, by the sender's clock, and what it says.
+        case note(at: Date, text: String)
+        /// What was copied on the sender, by its clock, for this Mac's clipboard.
+        case clip(at: Date, text: String)
+        /// A shared file begins: when it was sent, by the sender's clock, its name, and how many bytes follow in its
+        /// chunks. An `end` finishes it and a `cancel` calls it off, as for a voice.
+        case file(at: Date, name: String, bytes: Int)
+        /// Chunk `n` of a file's bytes.
+        case chunk(n: Int, data: Data)
 
         var name: String {
             switch self {
@@ -23,6 +32,10 @@ public struct VoiceLine: Equatable, Sendable {
             case .text: "text"
             case .end: "end"
             case .cancel: "cancel"
+            case .note: "note"
+            case .clip: "clip"
+            case .file: "file"
+            case .chunk: "chunk"
             }
         }
     }
@@ -64,6 +77,12 @@ public struct VoiceLine: Equatable, Sendable {
             if let text { s += #","text":"# + JSONValue.string(text).serialized() }
         case .cancel:
             break
+        case let .note(at, text), let .clip(at, text):
+            s += #","ts":\#(Int64(at.timeIntervalSince1970)),"text":"# + JSONValue.string(text).serialized()
+        case let .file(at, name, bytes):
+            s += #","ts":\#(Int64(at.timeIntervalSince1970)),"name":"# + JSONValue.string(name).serialized() + #","bytes":\#(bytes)"#
+        case let .chunk(n, data):
+            s += #","n":\#(n),"data":"\#(data.base64EncodedString())""#
         }
         return Data((s + "}").utf8)
     }
@@ -76,6 +95,84 @@ public struct VoiceLine: Equatable, Sendable {
         return cut
     }
 
+    /// A note as it may go on a line, or arrive from one: plain text, as `Trim.plainText` leaves it, except that its line
+    /// breaks, tabs and indentation stay, since a note is often a command or a list. Lines end in no spaces, there are no
+    /// blank lines before or after it, never more than one blank line in a row, and it's under `maxText` characters and
+    /// well under the line cap. Nil when nothing's left to read.
+    public static func noteText(_ text: String) -> String? {
+        let kept = text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned:
+                return scalar == "\t" || scalar == "\n"
+            default:
+                return true
+            }
+        }
+        var thin = String.UnicodeScalarView()
+        for character in String(String.UnicodeScalarView(kept)) {
+            thin.append(contentsOf: character.unicodeScalars.prefix(Trim.maxScalarsPerCharacter))
+        }
+        var lines: [Substring] = []
+        for line in String(thin).split(separator: "\n", omittingEmptySubsequences: false) {
+            var line = line
+            while let last = line.last, last.isWhitespace { line.removeLast() }
+            if line.isEmpty, lines.last?.isEmpty ?? true { continue }
+            lines.append(line)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        var note = lines.joined(separator: "\n")
+        guard !note.isEmpty else { return nil }
+        if note.count > maxText { note = String(note.prefix(maxText - 1)) + "…" }
+        while note.utf8.count > 40_000 { note.removeLast(max(1, note.count / 10)) }
+        return note
+    }
+
+    /// Characters of copied text that go to the other Macs. More is left out rather than cut, since a clipboard that's
+    /// half of what was copied would paste the wrong thing.
+    public static let maxClip = 20_000
+
+    /// Copied text as it may go on a line: exactly as copied, but for control characters other than tabs and line breaks.
+    /// Nil when there's nothing but whitespace, or more than `maxClip` characters.
+    public static func clipText(_ text: String) -> String? {
+        let kept = text.unicodeScalars.filter { scalar in
+            scalar.properties.generalCategory != .control || scalar == "\t" || scalar == "\n" || scalar == "\r"
+        }
+        let clip = String(String.UnicodeScalarView(kept))
+        guard clip.count <= maxClip, !clip.allSatisfy(\.isWhitespace) else { return nil }
+        return clip
+    }
+
+    /// Bytes a shared file may have, and all the files shared at once together: they wait in the outbox, which keeps
+    /// 40 MB, as base64.
+    public static let maxFileBytes = 20 << 20
+    /// Bytes of a file in one chunk, which base64 makes `maxData` characters.
+    public static let fileChunkBytes = maxData / 4 * 3
+    /// Characters a file's name may have.
+    public static let maxFileName = 200
+
+    /// A shared file's name as it may go on a line, or arrive from one: one path component, without control or format
+    /// characters, `/` or `:`, not starting with a dot, so it's never hidden or a path, and at most `maxFileName`
+    /// characters, keeping its extension. Nil when nothing's left.
+    public static func fileName(_ name: String) -> String? {
+        let kept = name.unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: false
+            default: true
+            }
+        }
+        var clean = String(String.UnicodeScalarView(kept))
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespaces)
+        while clean.hasPrefix(".") { clean.removeFirst() }
+        clean = clean.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return nil }
+        guard clean.count > maxFileName else { return clean }
+        let ext = (clean as NSString).pathExtension
+        let keep = ext.isEmpty || ext.count > 20 ? "" : "." + ext
+        let base = String(clean.dropLast(keep.count).prefix(maxFileName - keep.count)).trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? String(clean.prefix(maxFileName)) : base + keep
+    }
+
     static func isID(_ s: String) -> Bool {
         s.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil
     }
@@ -86,11 +183,12 @@ public struct VoiceLine: Equatable, Sendable {
 enum VoiceLineDecoder {
     static let common: Set<String> = ["v", "type", "vseq", "to", "voice", "part"]
     static let extra: [String: Set<String>] = [
-        "start": ["ts"], "audio": ["n", "data"], "text": ["text"], "end": ["text"], "cancel": [],
+        "start": ["ts"], "audio": ["n", "data"], "text": ["text"], "end": ["text"], "cancel": [], "note": ["ts", "text"], "clip": ["ts", "text"],
+        "file": ["ts", "name", "bytes"], "chunk": ["n", "data"],
     ]
 
     static func line(from members: [JSONValue.Member]) throws(RemoteRejection) -> VoiceLine {
-        let fields = try RemoteEventDecoder.flatFields(members, allowed: common.union(["ts", "n", "data", "text"]))
+        let fields = try RemoteEventDecoder.flatFields(members, allowed: common.union(["ts", "n", "data", "text", "name", "bytes"]))
         for key in ["v", "vseq", "to", "voice", "part"] where fields[key] == nil || fields[key] == .null {
             throw .missingField(key)
         }
@@ -118,6 +216,30 @@ enum VoiceLineDecoder {
             part = .text(Trim.plainText(text, max: VoiceLine.maxText) ?? "")
         case "end":
             part = .end(text: try RemoteEventDecoder.string(fields, "text").map { Trim.plainText($0, max: VoiceLine.maxText) ?? "" })
+        case "note":
+            guard fields["ts"] != nil else { throw .missingField("ts") }
+            guard let text = try RemoteEventDecoder.string(fields, "text") else { throw .missingField("text") }
+            // A note with nothing left to read isn't one.
+            guard let plain = VoiceLine.noteText(text) else { throw .invalid("text") }
+            part = .note(at: try RemoteEventDecoder.timestamp(fields), text: plain)
+        case "clip":
+            guard fields["ts"] != nil else { throw .missingField("ts") }
+            guard let text = try RemoteEventDecoder.string(fields, "text") else { throw .missingField("text") }
+            guard let clip = VoiceLine.clipText(text) else { throw .invalid("text") }
+            part = .clip(at: try RemoteEventDecoder.timestamp(fields), text: clip)
+        case "file":
+            guard fields["ts"] != nil else { throw .missingField("ts") }
+            guard let raw = try RemoteEventDecoder.string(fields, "name") else { throw .missingField("name") }
+            guard let name = VoiceLine.fileName(raw) else { throw .invalid("name") }
+            let bytes = try RemoteEventDecoder.integer(fields, "bytes", in: 1...Int64(VoiceLine.maxFileBytes))
+            part = .file(at: try RemoteEventDecoder.timestamp(fields), name: name, bytes: Int(bytes))
+        case "chunk":
+            let n = try RemoteEventDecoder.integer(fields, "n", in: 0...Int64(VoiceLine.maxChunk))
+            guard let base64 = try RemoteEventDecoder.string(fields, "data") else { throw .missingField("data") }
+            guard base64.utf8.count <= VoiceLine.maxData, let data = Data(base64Encoded: base64), !data.isEmpty else {
+                throw .invalid("data")
+            }
+            part = .chunk(n: Int(n), data: data)
         default:
             part = .cancel
         }

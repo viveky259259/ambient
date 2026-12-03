@@ -79,6 +79,16 @@ struct VoiceSyncPane: View {
                     .fixedSize()
                 }
             }
+            SettingsSection(header: "Clipboard",
+                            footer: "Turn it on on each Mac that should share. Text only, and only with Macs connected now. Passwords and anything else an app marks as private stay here.") {
+                SettingsRow(title: "Share the clipboard",
+                            subtitle: "Text you copy here goes to your paired Macs, and what you copy there comes here.") {
+                    Toggle("Share the clipboard", isOn: $prefs.clipboardShare)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .controlSize(.small)
+                }
+            }
             SettingsSection(header: "History", footer: voice.voices.isEmpty ? nil : "Kept on this Mac until you delete them.") {
                 if voice.voices.isEmpty {
                     Text("No voices yet.")
@@ -138,27 +148,37 @@ private struct VoiceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "\(record.direction == .received ? "From" : "To") \(record.peer.label)")
                     .font(Theme.Fonts.rowEmphasis)
-                Text([record.recordedAt.formatted(date: .abbreviated, time: .shortened), VoiceFormat.clock(record.seconds)]
+                Text([record.recordedAt.formatted(date: .abbreviated, time: .shortened),
+                      record.isFile ? "File" : record.isNote ? "Note" : VoiceFormat.clock(record.seconds)]
                     .joined(separator: " · "))
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(.secondary)
-                Text(verbatim: record.text ?? "No transcript")
+                Text(verbatim: record.file ?? record.text ?? "No transcript")
                     .font(Theme.Fonts.caption)
-                    .foregroundStyle(record.text == nil ? .tertiary : .secondary)
+                    .foregroundStyle(record.file == nil && record.text == nil ? .tertiary : .secondary)
                     .lineLimit(2)
             }
             Spacer(minLength: Theme.Space.sm)
-            Button {
-                voice.togglePlay(record)
-            } label: {
-                Image(systemName: playing ? "stop.fill" : "play.fill")
+            if record.hasAudio {
+                Button {
+                    voice.togglePlay(record)
+                } label: {
+                    Image(systemName: playing ? "stop.fill" : "play.fill")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(playing ? "Stop" : "Play")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(playing ? "Stop" : "Play")
             Menu {
                 if record.text != nil { Button("Copy Text") { voice.copyText(record) } }
-                Button("Copy Audio") { voice.copyAudio(record) }
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([voice.audioURL(for: record)]) }
+                // A sent file isn't kept here: only a received one has a place to show.
+                if record.isFile, record.direction == .received {
+                    Button("Open") { voice.openFile(record) }
+                    Button("Show in Finder") { voice.revealFile(record) }
+                }
+                if record.hasAudio {
+                    Button("Copy Audio") { voice.copyAudio(record) }
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([voice.audioURL(for: record)]) }
+                }
                 Divider()
                 Button("Delete", role: .destructive) { voice.delete(record) }
             } label: {

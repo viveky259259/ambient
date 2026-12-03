@@ -1,4 +1,5 @@
 import AmbientCore
+import AmbientShareDrop
 import AppKit
 import AVFoundation
 import Combine
@@ -63,11 +64,11 @@ final class VoiceSyncController: ObservableObject {
     /// How often the transcript so far goes to the outbox while recording.
     static let textInterval: TimeInterval = 5
 
-    private let paths: AmbientPaths
+    let paths: AmbientPaths
     private let prefs: Preferences
-    private let library: VoiceLibrary
-    private let outbox: VoiceOutbox
-    private let log = Logger(subsystem: "com.viveky259259.Ambient", category: "voice-sync")
+    let library: VoiceLibrary
+    let outbox: VoiceOutbox
+    let log = Logger(subsystem: "com.viveky259259.Ambient", category: "voice-sync")
     /// Where Copy Audio makes its `.m4a`.
     private let exporting = DispatchQueue(label: "com.viveky259259.Ambient.voice-sync.export", qos: .userInitiated)
     private var recorder: VoiceRecorder?
@@ -82,9 +83,23 @@ final class VoiceSyncController: ObservableObject {
     private var expireTimer: Timer?
     /// Machines whose cursor stays where it is until Ambient starts again, because a voice from them couldn't be kept.
     /// The link then starts from there, and the voice comes again.
-    private var held: Set<String> = []
+    var held: Set<String> = []
     private var player: AVAudioPlayer?
+    /// The note window while it's open.
+    private var composer: NoteComposer?
+    /// Watches the pasteboard while the clipboard is shared.
+    private var clipboardTimer: Timer?
+    /// The pasteboard's change count last seen, so each copy is looked at once.
+    private var clipboardSeen = NSPasteboard.general.changeCount
+    private var clipboardArrivals = ClipboardShare.Arrivals()
+    private var clipboardSetting: AnyCancellable?
     private var playerDelegate: PlayerDelegate?
+    /// Hears the Share menu's extension say a share is ready.
+    var shareObserver: NSObjectProtocol?
+    /// What `targets.json` last said, so it's written only when it changes.
+    var publishedTargets: ShareDrop.Targets?
+    /// Files from the Share menu are going into the outbox.
+    var sharing = false
 
     init(paths: AmbientPaths, prefs: Preferences) {
         self.paths = paths
@@ -102,7 +117,11 @@ final class VoiceSyncController: ObservableObject {
         library.removeParts()
         voices = library.voices
         refreshDestinations()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshDestinations() }
+        // Also looks for shares the extension finished, should its word not have reached this Mac's Ambient.
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.refreshDestinations()
+            self?.collectShares()
+        }
         refreshTimer?.tolerance = 1
         // A Mac that stays away while this one stays open still doesn't get a voice after a day.
         expireTimer = Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { [weak self] _ in
@@ -111,6 +130,8 @@ final class VoiceSyncController: ObservableObject {
             DispatchQueue.global(qos: .utility).async { outbox.expire() }
         }
         expireTimer?.tolerance = 300
+        clipboardSetting = prefs.$clipboardShare.removeDuplicates().sink { [weak self] on in self?.shareClipboard(on) }
+        startSharing()
     }
 
     /// Quitting mid-recording: the receiving Mac stops waiting for it. A voice already sent, still waiting for its last
@@ -144,11 +165,13 @@ final class VoiceSyncController: ObservableObject {
     func choose(_ destination: VoiceDestination) {
         prefs.voiceSyncDestination = destination.id
         objectWillChange.send()
+        publishTargets()
     }
 
     func refreshDestinations() {
         let found = VoiceDestination.load(from: paths.voiceHubsSeen).filter { $0.id != hub.id }
         if found != destinations { destinations = found }
+        publishTargets()
     }
 
     /// The shortcut: start a voice, or send the one being recorded.
@@ -159,13 +182,7 @@ final class VoiceSyncController: ObservableObject {
     func record(to chosen: VoiceDestination?) {
         guard outgoing == nil else { return }
         refreshDestinations()
-        guard let destination = chosen ?? destination else {
-            // Paired, but by a Mac whose Ambient doesn't ask for voices yet.
-            let paired = FileManager.default.fileExists(atPath: paths.userHome.appendingPathComponent(".ambient/bin/ambient-remote").path)
-            show(paired ? "The Mac that follows this one doesn't take voices yet. Update Ambient there, then pair this Mac again."
-                        : "No Mac receives voices from this one yet. Pair it from the other Mac's Settings › Agents › Other Machines.")
-            return
-        }
+        guard let destination = chosen ?? destination else { return showNoDestination() }
         Self.askForMicrophone { [weak self] allowed in
             guard let self else { return }
             guard allowed else {
@@ -174,6 +191,55 @@ final class VoiceSyncController: ObservableObject {
             }
             Self.askForSpeech { transcribe in self.begin(for: destination, transcribe: transcribe) }
         }
+    }
+
+    private func showNoDestination() {
+        // Paired, but by a Mac whose Ambient doesn't ask for voices yet.
+        let paired = FileManager.default.fileExists(atPath: paths.userHome.appendingPathComponent(".ambient/bin/ambient-remote").path)
+        show(paired ? "The Mac that follows this one doesn't take voices yet. Update Ambient there, then pair this Mac again."
+                    : "No Mac receives voices from this one yet. Pair it from the other Mac's Settings › Agents › Other Machines.")
+    }
+
+    /// Opens the note window for `chosen`, or for the Mac voices go to. One already open comes to the front as it is,
+    /// so a note being written isn't lost.
+    func writeNote(to chosen: VoiceDestination?) {
+        if let composer { return composer.show() }
+        refreshDestinations()
+        guard let destination = chosen ?? destination else { return showNoDestination() }
+        let composer = NoteComposer(destinations: destinations, chosen: destination,
+                                    onSend: { [weak self] text, to in self?.sendNote(text, to: to) },
+                                    onClose: { [weak self] in self?.composer = nil })
+        self.composer = composer
+        composer.show()
+    }
+
+    /// Sends a typed note: one line in the outbox, which the other Mac shows as it shows a voice, without the audio.
+    func sendNote(_ text: String, to destination: VoiceDestination) {
+        guard postNote(text, to: destination) else { return }
+        let online = destinations.first { $0.id == destination.id }?.isOnline() ?? false
+        show(online ? "Note sent to \(destination.label)" : "\(destination.label) gets the note when it's back", for: 3)
+    }
+
+    /// `sendNote` without saying so. False when there was nothing to send, or it couldn't be.
+    @discardableResult
+    func postNote(_ text: String, to destination: VoiceDestination) -> Bool {
+        guard let note = VoiceLine.noteText(text) else { return false }
+        let id = VoiceHub.randomID(), at = Date()
+        do {
+            try outbox.append(to: destination.id, voice: id, .note(at: at, text: note))
+        } catch {
+            show("The note couldn't be sent. \(error.localizedDescription)")
+            return false
+        }
+        let record = VoiceRecord(id: id, direction: .sent, peer: MachineRef(id: destination.id, label: destination.label),
+                                 recordedAt: at, seconds: 0, text: note, note: true)
+        do {
+            try library.add(record, audio: Data())
+        } catch {
+            log.error("Couldn't keep the sent note: \(error.localizedDescription, privacy: .public)")
+        }
+        voices = library.voices
+        return true
     }
 
     private func begin(for destination: VoiceDestination, transcribe: Bool) {
@@ -337,6 +403,58 @@ final class VoiceSyncController: ObservableObject {
         show((error as? VoiceRecorderError)?.message ?? error.localizedDescription)
     }
 
+    // MARK: - Clipboard
+
+    /// Starts or stops watching the pasteboard. What's on it already when sharing starts stays here.
+    private func shareClipboard(_ on: Bool) {
+        clipboardTimer?.invalidate()
+        clipboardTimer = nil
+        clipboardSeen = NSPasteboard.general.changeCount
+        guard on else { return }
+        // macOS says nothing when the pasteboard changes, so it's looked at: twice a second costs next to nothing.
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.checkClipboard() }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        clipboardTimer = timer
+    }
+
+    /// Sends a new copy to each paired Mac that's connected now. One that's away would only get it once it's stale.
+    private func checkClipboard() {
+        let board = NSPasteboard.general
+        guard board.changeCount != clipboardSeen else { return }
+        clipboardSeen = board.changeCount
+        let types = board.types?.map(\.rawValue) ?? []
+        guard ClipboardShare.shareable(types: types), let copied = board.string(forType: .string),
+              let text = VoiceLine.clipText(copied) else { return }
+        refreshDestinations()
+        let at = Date()
+        for destination in destinations where destination.isOnline(now: at) {
+            let line = VoiceLine(vseq: 1, to: destination.id, voice: VoiceHub.randomID(), part: .clip(at: at, text: text))
+            // Text that would make a line longer than the other Mac accepts stays here.
+            guard line.encoded().count < RemoteEventDecoder.maxLineBytes - 1_024 else {
+                log.notice("Copied text too long to share: \(text.count) characters")
+                return
+            }
+            do {
+                try outbox.append(to: destination.id, voice: line.voice, line.part)
+            } catch {
+                log.error("Couldn't share the clipboard: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Puts text copied on another Mac on this Mac's clipboard, marked so it isn't sent back.
+    private func receiveClipboard(_ text: String, at: Date, from machine: MachineRef) {
+        guard prefs.clipboardShare, clipboardArrivals.accept(machine.id, at: at) else { return }
+        let board = NSPasteboard.general
+        let marker = NSPasteboard.PasteboardType(ClipboardShare.marker)
+        board.declareTypes([.string, marker], owner: nil)
+        board.setString(text, forType: .string)
+        board.setData(Data(), forType: marker)
+        clipboardSeen = board.changeCount
+        log.debug("Clipboard from \(machine.id, privacy: .public): \(text.count) characters")
+    }
+
     // MARK: - Receiving
 
     /// The cursor and the voices already kept, for a new link to `machine`.
@@ -363,13 +481,17 @@ final class VoiceSyncController: ObservableObject {
                 }
             case let .ended(id):
                 incoming.removeAll { $0.id == id }
+            case let .clipboard(_, text, at):
+                receiveClipboard(text, at: at, from: machine)
+            case let .file(file):
+                receiveFile(file, from: machine)
             }
         }
         if !held.contains(machine.id) { try? library.setCursor(cursor, machine: machine.id) }
         voices = library.voices
     }
 
-    private func show(arrival record: VoiceRecord) {
+    func show(arrival record: VoiceRecord) {
         let seconds = TimeInterval(max(5, prefs.voiceSyncCopySeconds))
         arrival = Arrival(record: record, until: Date().addingTimeInterval(seconds))
         arrivalTimer?.invalidate()
@@ -414,6 +536,7 @@ final class VoiceSyncController: ObservableObject {
     /// Puts the voice on the clipboard as an `.m4a` file named for where and when it's from, which apps take as an
     /// attachment. The `.aac` the library keeps if converting fails.
     func copyAudio(_ record: VoiceRecord) {
+        guard record.hasAudio else { return }
         let source = library.audioURL(for: record)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Ambient Voices", isDirectory: true)
         let name = Self.fileName(for: record)
@@ -440,6 +563,7 @@ final class VoiceSyncController: ObservableObject {
     }
 
     func togglePlay(_ record: VoiceRecord) {
+        guard record.hasAudio else { return }
         if playing == record.id {
             stopPlaying()
             return
@@ -489,9 +613,11 @@ final class VoiceSyncController: ObservableObject {
 
     func audioURL(for record: VoiceRecord) -> URL { library.audioURL(for: record) }
 
+    func reloadVoices() { voices = library.voices }
+
     // MARK: - Notes
 
-    private func show(_ message: String, for seconds: TimeInterval = 6) {
+    func show(_ message: String, for seconds: TimeInterval = 6) {
         notice = message
         noticeWork?.cancel()
         let work = DispatchWorkItem { [weak self] in

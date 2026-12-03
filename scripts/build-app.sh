@@ -30,6 +30,7 @@ DEV_FLAGS=()
 [[ $SIGN_ID == "-" ]] && DEV_FLAGS=(-Xswiftc -DAMBIENT_DEV)
 swift build -c release "${ARCH_FLAGS[@]}" "${DEV_FLAGS[@]}" --product AmbientApp
 swift build -c release "${ARCH_FLAGS[@]}" "${DEV_FLAGS[@]}" --product ambient
+swift build -c release "${ARCH_FLAGS[@]}" "${DEV_FLAGS[@]}" --product AmbientShare
 # Where SwiftPM puts products differs between single- and multi-arch builds and between versions.
 BIN=$(swift build -c release "${ARCH_FLAGS[@]}" "${DEV_FLAGS[@]}" --show-bin-path)
 
@@ -66,7 +67,9 @@ fi
 DEST=build/Ambient.app
 APP=build/.stage/Ambient.app
 rm -rf build/.stage
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$APP/Contents/PlugIns"
+SHARE=$APP/Contents/PlugIns/AmbientShare.appex
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$APP/Contents/PlugIns" \
+  "$SHARE/Contents/MacOS" "$SHARE/Contents/Resources"
 cp "$BIN/AmbientApp" "$APP/Contents/MacOS/Ambient"
 cp "$BIN/ambient" "$APP/Contents/Helpers/ambient"
 cp build/ambient-speaker "$APP/Contents/Helpers/ambient-speaker"
@@ -76,6 +79,11 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
 cp LICENSE "$APP/Contents/Resources/LICENSE" 2>/dev/null || true
+# Ambient in the Share menu: an app extension, which macOS finds in PlugIns and runs sandboxed.
+cp "$BIN/AmbientShare" "$SHARE/Contents/MacOS/AmbientShare"
+cp Resources/AmbientShare-Info.plist "$SHARE/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$SHARE/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$SHARE/Contents/Info.plist"
 # Copied to remote machines over the user's own transport; sealed by the app's signature, never downloaded.
 cp Resources/ambient-remote "$APP/Contents/Resources/ambient-remote"
 chmod 755 "$APP/Contents/Resources/ambient-remote"
@@ -93,9 +101,10 @@ if [[ ! -f $ICNS || scripts/make-icon.swift -nt $ICNS ]]; then
   iconutil -c icns "$ICONSET" -o "$ICNS"
 fi
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
+cp "$ICNS" "$SHARE/Contents/Resources/AppIcon.icns"
 
-# Sign inside-out: the helpers, then the app (the driver is signed already). Hardened runtime and a timestamp for real
-# identities.
+# Sign inside-out: the helpers and the Share extension, then the app (the driver is signed already). Hardened runtime
+# and a timestamp for real identities.
 SIGN_FLAGS=(--force --sign "$SIGN_ID")
 if [[ $SIGN_ID != "-" ]]; then SIGN_FLAGS+=(--options runtime --timestamp); fi
 codesign "${SIGN_FLAGS[@]}" --identifier com.viveky259259.Ambient.cli "$APP/Contents/Helpers/ambient"
@@ -105,6 +114,7 @@ if [[ -f "$APP/Contents/Helpers/ambient-relay" ]]; then
   codesign "${SIGN_FLAGS[@]}" --identifier com.viveky259259.Ambient.relay \
     --entitlements Resources/AmbientRelay.entitlements "$APP/Contents/Helpers/ambient-relay"
 fi
+codesign "${SIGN_FLAGS[@]}" --entitlements Resources/AmbientShare.entitlements "$SHARE"
 codesign "${SIGN_FLAGS[@]}" --entitlements Resources/Ambient.entitlements "$APP"
 codesign --verify --strict "$APP"
 rm -rf "$DEST"
