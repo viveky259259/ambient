@@ -118,7 +118,7 @@ struct SettingsView: View {
                 switch tab {
                 case .thisMac: AgentsPane(setup: setup)
                 case .otherMachines: RemotePane(model: model, prefs: prefs, remote: remote)
-                case .phone: PhonePane(link: phone, prefs: prefs)
+                case .phone: PhonePane(link: phone, relayHost: phone.relay, prefs: prefs)
                 }
             }
         case .board:

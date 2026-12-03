@@ -189,3 +189,37 @@ final class PhoneLinkCoreTests: XCTestCase {
         XCTAssertEqual(state.sessions.first?.project, "ambient")
     }
 }
+
+final class PhoneTailscaleTests: XCTestCase {
+    private func status(_ json: String) -> Tailscale.Status? { Tailscale.Status.parse(Data(json.utf8)) }
+
+    func testReadyWhenRunningWithCertificates() {
+        let s = status(#"{"BackendState":"Running","Self":{"DNSName":"Studio.tail1.ts.net."},"CertDomains":["studio.tail1.ts.net"]}"#)
+        XCTAssertEqual(s?.state, .ready(host: "studio.tail1.ts.net"))
+        XCTAssertEqual(s?.relayURL?.absoluteString, "wss://studio.tail1.ts.net/ambient")
+    }
+
+    func testNeedsHTTPSWhenTheTailnetHasNoCertificates() {
+        let s = status(#"{"BackendState":"Running","Self":{"DNSName":"studio.tail1.ts.net."},"CertDomains":null}"#)
+        XCTAssertEqual(s?.state, .noHTTPS(host: "studio.tail1.ts.net"))
+        XCTAssertNil(s?.relayURL)
+    }
+
+    func testNotRunningWhenLoggedOutOrStopped() {
+        XCTAssertEqual(status(#"{"BackendState":"NeedsLogin","Self":{}}"#)?.state, .notRunning("NeedsLogin"))
+        XCTAssertEqual(status(#"{"BackendState":"Stopped"}"#)?.state, .notRunning("Stopped"))
+        XCTAssertEqual(status(#"{"BackendState":"Running","Self":{"DNSName":""}}"#)?.state, .notRunning("NoDNSName"))
+        XCTAssertNil(status("not json"))
+    }
+
+    func testServeTouchesOnlyAmbientsPath() {
+        XCTAssertEqual(Tailscale.serveArguments(port: 47878),
+                       ["serve", "--bg", "--https=443", "--set-path=/ambient", "http://127.0.0.1:47878"])
+        XCTAssertEqual(Tailscale.unserveArguments(), ["serve", "--https=443", "--set-path=/ambient", "off"])
+    }
+
+    func testReadsTheRelaysPort() {
+        XCTAssertEqual(RelayOutput.port(in: "ambient_relay listening on 127.0.0.1:52344"), 52344)
+        XCTAssertNil(RelayOutput.port(in: "connect room=abcdef role=mac"))
+    }
+}

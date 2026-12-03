@@ -16,6 +16,8 @@ final class PhoneLink: ObservableObject {
     @Published private(set) var offer: PairingOffer?
     @Published private(set) var status: Status = .off
     @Published private(set) var book = ReviewBook()
+    /// The relay this Mac runs and publishes on its tailnet, when the connection is Tailscale.
+    let relay = RelayHost()
 
     private let store: PhoneIdentityStore
     private let bookURL: URL
@@ -47,6 +49,9 @@ final class PhoneLink: ObservableObject {
     /// Whether any device is paired: then prompts wait for the phone too, and finished turns become reviews.
     var isLinked: Bool { !identity.devices.isEmpty }
 
+    /// Phones reach this Mac over the user's tailnet (the default), or through a relay at an address they choose.
+    var usesTailscale: Bool { prefs.phoneConnection != "custom" }
+
     func start() {
         model.transitions
             .receive(on: DispatchQueue.main)
@@ -61,6 +66,10 @@ final class PhoneLink: ObservableObject {
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.sendState() }
         RunLoop.main.add(timer, forMode: .common)
         heartbeat = timer
+        relay.$state
+            .removeDuplicates()
+            .sink { [weak self] state in self?.relayChanged(state) }
+            .store(in: &cancellables)
         connectIfNeeded()
     }
 
@@ -70,19 +79,65 @@ final class PhoneLink: ObservableObject {
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         status = .off
+        relay.stop()
     }
 
     // MARK: Settings
 
+    /// A relay at an address the user runs (custom connection only).
     func setRelay(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        prefs.phoneCustomRelay = trimmed
+        guard !usesTailscale else { return }
         let url = URL(string: trimmed).flatMap { ["ws", "wss"].contains($0.scheme ?? "") ? $0 : nil }
         guard url != identity.relay else { return }
         identity.relay = url
         save()
+        reconnectNow()
+    }
+
+    /// Switches between Tailscale and a custom relay. Devices paired through the other one need pairing again.
+    func setConnection(tailscale: Bool) {
+        guard tailscale != usesTailscale else { return }
+        prefs.phoneConnection = tailscale ? "tailscale" : "custom"
+        if tailscale {
+            identity.relay = relay.url
+        } else {
+            relay.stop(unpublish: true)
+            identity.relay = URL(string: prefs.phoneCustomRelay).flatMap { ["ws", "wss"].contains($0.scheme ?? "") ? $0 : nil }
+        }
+        save()
+        reconnectNow()
+    }
+
+    /// After the relay failed (Tailscale was off, say): start it again, if anything needs it.
+    func retryRelay() {
+        relay.stop()
+        reconnectNow()
+    }
+
+    private func reconnectNow() {
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         connectIfNeeded()
+    }
+
+    private func relayChanged(_ state: RelayHost.State) {
+        guard usesTailscale else { return }
+        switch state {
+        case let .running(_, url):
+            if identity.relay != url {
+                identity.relay = url
+                save()
+            }
+            reconnectNow()
+        case let .failed(message):
+            status = .failed(message)
+        case .starting:
+            status = .connecting
+        case .off:
+            break
+        }
     }
 
     /// A new one-time code for the QR, valid for ten minutes.
@@ -103,13 +158,31 @@ final class PhoneLink: ObservableObject {
     func forget(_ device: PhoneIdentity.Device) {
         identity.devices.removeAll { $0.key == device.key }
         save()
+        // The last device gone: close the socket and take the relay off the tailnet.
+        if !isLinked, offer == nil {
+            socket?.cancel(with: .goingAway, reason: nil)
+            socket = nil
+            status = .off
+            relay.stop(unpublish: true)
+        }
     }
 
     // MARK: Connection
 
     private func connectIfNeeded() {
         guard socket == nil, isLinked || offer != nil else { return }
-        guard let url = identity.socketURL else {
+        let target: URL?
+        if usesTailscale {
+            // The relay runs here: talk to it on loopback, and let phones use the tailnet address.
+            guard let port = relay.localPort else {
+                relay.start()
+                return
+            }
+            target = PhoneIdentity.socketURL(relay: URL(string: "ws://127.0.0.1:\(port)")!, room: identity.room)
+        } else {
+            target = identity.socketURL
+        }
+        guard let url = target else {
             status = .failed("Add a relay address first.")
             return
         }

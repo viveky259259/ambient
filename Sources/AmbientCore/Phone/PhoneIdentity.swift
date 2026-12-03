@@ -62,7 +62,12 @@ public struct PhoneIdentity: Codable, Equatable, Sendable {
 
     /// The socket address of the Mac in its room.
     public var socketURL: URL? {
-        guard let relay, var parts = URLComponents(url: relay, resolvingAgainstBaseURL: false) else { return nil }
+        relay.flatMap { Self.socketURL(relay: $0, room: room) }
+    }
+
+    /// The Mac's socket address in `room` on `relay`, under whatever path the relay is mounted at.
+    public static func socketURL(relay: URL, room: String) -> URL? {
+        guard var parts = URLComponents(url: relay, resolvingAgainstBaseURL: false) else { return nil }
         parts.path = parts.path.replacingOccurrences(of: #"/+$"#, with: "", options: .regularExpression) + "/v1/rooms/\(room)"
         parts.queryItems = [URLQueryItem(name: "as", value: PhoneEnvelope.mac)]
         return parts.url

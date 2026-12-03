@@ -92,16 +92,26 @@ class Relay {
   }
 
   FutureOr<Response> _handleRequest(Request request) {
-    if (request.method == 'GET' && request.url.path == 'healthz') {
+    final segments = _withoutPrefix(request.url.pathSegments);
+    if (request.method == 'GET' &&
+        segments.length == 1 &&
+        segments.first == 'healthz') {
       return Response.ok('ok');
     }
 
-    final segments = request.url.pathSegments;
     if (segments.length >= 2 && segments[0] == 'v1' && segments[1] == 'rooms') {
       return _handleRoomRequest(request, segments);
     }
 
     return Response.notFound('not found');
+  }
+
+  /// The path from `healthz` or `v1` on. A proxy may mount the relay under a prefix (`tailscale serve --set-path
+  /// /ambient`), and may or may not strip it before passing the request on.
+  List<String> _withoutPrefix(List<String> segments) {
+    final start = segments.indexWhere((s) => s == 'v1' || s == 'healthz');
+
+    return start <= 0 ? segments : segments.sublist(start);
   }
 
   FutureOr<Response> _handleRoomRequest(

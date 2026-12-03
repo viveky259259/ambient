@@ -6,6 +6,7 @@ import SwiftUI
 /// Pairing a phone or browser with this Mac, through a relay that only ever sees sealed messages.
 struct PhonePane: View {
     @ObservedObject var link: PhoneLink
+    @ObservedObject var relayHost: RelayHost
     @ObservedObject var prefs: Preferences
     @State private var relay = ""
     @State private var now = Date()
@@ -13,13 +14,36 @@ struct PhonePane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            SettingsSection(header: "Relay",
-                            footer: "Messages are encrypted on this Mac for one device at a time. The relay passes them on and can't read them.") {
-                SettingsRow(title: "Address", subtitle: statusText, subtitleStatus: statusTone) {
-                    TextField("wss://relay.example.com", text: $relay)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 260)
-                        .onSubmit { link.setRelay(relay) }
+            SettingsSection(header: "Connection",
+                            footer: link.usesTailscale
+                                ? "Your phone reaches this Mac over your own tailnet; it needs the Tailscale app, signed in to the same tailnet. Messages are also encrypted on this Mac for one device at a time."
+                                : "Messages are encrypted on this Mac for one device at a time. The relay passes them on and can't read them.") {
+                SettingsRow(title: "Reach this Mac through") {
+                    Picker("Reach this Mac through", selection: Binding(get: { link.usesTailscale },
+                                                                         set: { link.setConnection(tailscale: $0) })) {
+                        Text("Tailscale").tag(true)
+                        Text("A relay you run").tag(false)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+                SettingsDivider()
+                if link.usesTailscale {
+                    SettingsRow(title: "Tailscale", subtitle: tailscaleText, subtitleStatus: tailscaleTone) {
+                        if case .failed = relayHost.state {
+                            Button("Try Again") { link.retryRelay() }
+                        } else {
+                            EmptyView()
+                        }
+                    }
+                } else {
+                    SettingsRow(title: "Relay address", subtitle: statusText, subtitleStatus: statusTone) {
+                        TextField("wss://relay.example.com", text: $relay)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 260)
+                            .onSubmit { link.setRelay(relay) }
+                    }
                 }
             }
 
@@ -43,10 +67,9 @@ struct PhonePane: View {
                     }
                     .padding(Theme.Space.sm)
                 } else {
-                    SettingsRow(title: "Show a pairing code",
-                                subtitle: link.identity.relay == nil ? "Add a relay address first." : nil) {
+                    SettingsRow(title: "Show a pairing code", subtitle: pairHint) {
                         Button("Pair…") { link.startPairing() }
-                            .disabled(link.identity.relay == nil)
+                            .disabled(!link.usesTailscale && link.identity.relay == nil)
                     }
                 }
             }
@@ -85,7 +108,7 @@ struct PhonePane: View {
                 }
             }
         }
-        .onAppear { relay = link.identity.relay?.absoluteString ?? "" }
+        .onAppear { relay = prefs.phoneCustomRelay }
         .onReceive(tick) { now = $0 }
     }
 
@@ -96,6 +119,31 @@ struct PhonePane: View {
         case .online: "Connected."
         case let .failed(message): message
         }
+    }
+
+    private var tailscaleText: String {
+        switch relayHost.state {
+        case .off: "Starts when you pair a device."
+        case .starting: "Starting…"
+        case let .running(_, url):
+            link.status == .online ? "Serving at \(url.host ?? "")\(url.path)." : "Published at \(url.host ?? ""); connecting…"
+        case let .failed(message): message
+        }
+    }
+
+    private var tailscaleTone: Theme.Status {
+        switch relayHost.state {
+        case .running: link.status == .online ? .success : .neutral
+        case .failed: .warning
+        default: .neutral
+        }
+    }
+
+    /// Why Pair… shows no code yet, if it doesn't.
+    private var pairHint: String? {
+        if !link.usesTailscale { return link.identity.relay == nil ? "Add a relay address first." : nil }
+        if link.offer != nil, relayHost.url == nil { return "Starting the relay…" }
+        return nil
     }
 
     private var statusTone: Theme.Status {

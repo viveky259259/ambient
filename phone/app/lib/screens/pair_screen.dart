@@ -371,7 +371,7 @@ class _PairHero extends StatelessWidget {
         const SizedBox(height: 18),
         const _PairStep(
           number: '02',
-          text: 'Scan the QR code, or copy the pairing code into your browser.',
+          text: 'Turn on Tailscale on this device, signed in to the same tailnet as your Mac. Then scan the QR code, or paste the pairing code here.',
         ),
       ],
     );

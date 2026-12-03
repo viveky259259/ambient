@@ -55,7 +55,9 @@ One JSON object per WebSocket text frame, at most 1 MiB.
 | `c` | sealed payload, b64url (absent on `hello`) |
 | `proof`, `name` | `hello` only |
 
-Connecting: `GET <relay>/v1/rooms/<room>?as=<mac | device public key>` upgraded to a WebSocket.
+Connecting: `GET <relay>/v1/rooms/<room>?as=<mac | device public key>` upgraded to a WebSocket. `<relay>` may
+include a path: Ambient's own relay is `wss://<mac>.<tailnet>.ts.net/ambient`, published with `tailscale serve`, and
+the relay answers with or without that prefix.
 
 The relay:
 

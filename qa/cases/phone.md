@@ -6,9 +6,11 @@ The wire format is `phone/PROTOCOL.md`; the app is `phone/app`, the relay `phone
 
 Common setup for these cases, unless a case says otherwise:
 
-- **Relay**: `cd phone/relay && PORT=8798 dart run bin/relay.dart` (any free port; the cases say 8798).
-- **Mac**: Ambient running, Settings › Agents › Phone › Address set to `ws://127.0.0.1:8798`.
-- **App**: `cd phone/app && flutter run -d chrome` (the web app), or the app on a phone that can reach the relay.
+- **Mac**: an Apple silicon Mac with Ambient running (a build that bundles `ambient-relay`), and Tailscale signed in
+  with HTTPS certificates on for the tailnet. Settings › Agents › Phone › Reach this Mac through: *Tailscale*.
+- **Relay (cases without Ambient)**: `cd phone/relay && PORT=8798 dart run bin/relay.dart`.
+- **App**: `cd phone/app && flutter run -d chrome` (the web app), or the app on a phone, with Tailscale on and
+  signed in to the same tailnet.
 - Without the real Ambient, `phone/tool/fake-mac.swift` (build steps in `phone/README.md`) stands in for the Mac with
   Ambient's own `PhoneCrypto.swift`; it prints its pairing text as `PAIRING ambient-pair:v1?…`.
 - Files on the Mac are under `~/.ambient/phone/`.
@@ -170,6 +172,37 @@ Common setup for these cases, unless a case says otherwise:
 - Step 1: after 90 seconds without a state the notch pill turns gray and says the Mac is offline with the last time
   seen; within 30 seconds of the relay coming back the queue is current again, without re-pairing.
 - Step 2: the app shows the last state the relay kept, then updates once Ambient reconnects.
+
+### PHN-008 · Ambient runs the relay and publishes it on the tailnet
+
+- **Priority:** P0
+- **Type:** both
+- **Covers:** `Sources/AmbientCore/Phone/Tailscale.swift`, `Sources/AmbientApp/Phone/RelayHost.swift`, `Sources/AmbientApp/Settings/Panes/PhonePane.swift`, `Resources/AmbientRelay.entitlements`
+- **Automated by:** `PhoneTailscaleTests.testReadyWhenRunningWithCertificates`, `PhoneTailscaleTests.testNeedsHTTPSWhenTheTailnetHasNoCertificates`, `PhoneTailscaleTests.testNotRunningWhenLoggedOutOrStopped`, `PhoneTailscaleTests.testServeTouchesOnlyAmbientsPath`, `PhoneTailscaleTests.testReadsTheRelaysPort`
+- **Needs:** a phone (or second computer) on the same tailnet
+
+**Steps**
+
+1. Run `tailscale serve status` and note what's there.
+2. In Settings › Agents › Phone, choose *Tailscale* and click **Pair…**.
+3. Run `tailscale serve status`, `lsof -nP -iTCP -sTCP:LISTEN | grep ambient-r` and `curl -s https://<mac>.<tailnet>.ts.net/ambient/healthz` from another device on the tailnet.
+4. Pair the phone from the code (PHN-001) with Wi-Fi off on the phone, over cellular.
+5. Quit Ambient and run `pgrep -fl ambient-relay`; open Ambient again.
+6. Forget the device, then run `tailscale serve status`.
+7. Sign out of Tailscale on the Mac and click **Try Again**.
+
+**Expected**
+
+- Step 2: the Tailscale row reads *Starting…*, then *Published at <mac>.<tailnet>.ts.net* and *Serving at …/ambient*
+  once connected; the QR code appears.
+- Step 3: the earlier mounts are unchanged and one more is listed, `/ambient` proxying to `http://127.0.0.1:47878`
+  (or the port it settled on); the relay listens on 127.0.0.1 only; `healthz` answers `ok` over HTTPS.
+- Step 4: pairing and prompts work over cellular: nothing but Tailscale is needed.
+- Step 5: no relay process is left after quitting; after reopening, the paired phone reconnects at the same address.
+- Step 6: the `/ambient` mount is gone and everything else in `tailscale serve status` is as in step 1.
+- Step 7: *Sign in to Tailscale on this Mac.* and nothing is served. Without HTTPS certificates on the tailnet it reads
+  *Turn on HTTPS certificates for your tailnet: Tailscale's admin console › DNS.*; on an Intel Mac, *The phone relay
+  needs an Apple silicon Mac for now. Use a custom relay instead.*
 
 **Known gap:** sending a review back to the agent isn't built: **Send back** answers *Sending back isn't available
 yet. Open it on your Mac.*

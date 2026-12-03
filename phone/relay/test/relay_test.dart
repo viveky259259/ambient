@@ -179,6 +179,22 @@ void main() {
       expect(body, 'ok');
     });
 
+    test('serves under a path prefix, as behind tailscale serve', () async {
+      final health = await harness.getRaw('/ambient/healthz');
+      expect(await utf8.decodeStream(health), 'ok');
+
+      final upgrade = await harness.getRaw(
+        '/ambient/v1/rooms/$_roomA?as=mac',
+        wsHeaders: true,
+      );
+      await upgrade.drain<void>();
+      expect(upgrade.statusCode, HttpStatus.switchingProtocols);
+
+      final bad = await harness.getRaw('/ambient/v1/rooms/short?as=mac');
+      await bad.drain<void>();
+      expect(bad.statusCode, HttpStatus.badRequest);
+    });
+
     test('unknown route returns 404', () async {
       final response = await harness.getRaw('/unknown');
       await response.drain<void>();
