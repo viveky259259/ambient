@@ -88,6 +88,8 @@ jobs:
         timeout-minutes: 10
         env:
           OCEAN_PLATFORM_PIN: 13e584f7eaf8b1cabf7e4556257f07ee922766d8
+          # Read-only deploy key on ocean-platform (private); temporary, added 4 Dec 2026.
+          OCEAN_PLATFORM_DEPLOY_KEY: ${{ secrets.OCEAN_PLATFORM_DEPLOY_KEY }}
         run: qa/run/engine-shadow.sh "${{ needs.plan.outputs.base }}"
       - name: Keep the results
         if: always()

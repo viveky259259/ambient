@@ -6,8 +6,11 @@
 #
 #   qa/run/engine-shadow.sh <base>
 #   OCEAN_PLATFORM_PIN     the ocean-platform commit to build the engine from (set in qa.yml)
-#   OCEAN_PLATFORM_REPO    where to fetch it (default: GitHub; it is private, so the runner's own git
-#                          sign-in is what fetches it)
+#   OCEAN_PLATFORM_DEPLOY_KEY  a read-only deploy key for the private ocean-platform repository (the
+#                          Actions secret of the same name). With it the fetch goes over SSH; without it,
+#                          over HTTPS with whatever git sign-in the runner has (the runner service has none:
+#                          `could not read Username`, measured 4 Dec 2026)
+#   OCEAN_PLATFORM_REPO    where to fetch it from (default: GitHub)
 #   QA_ENGINE_DIR, QA_ENGINE_LOG_DIR   the build cache and the log folder (defaults below)
 #
 # It never fails the job: every failure prints a warning and exits 0. The engine is built once per
@@ -17,6 +20,14 @@ cd "$(dirname "$0")/../.."
 
 pin=${OCEAN_PLATFORM_PIN:-}
 repo_url=${OCEAN_PLATFORM_REPO:-https://github.com/viveky259259/ocean-platform.git}
+if [[ -n ${OCEAN_PLATFORM_DEPLOY_KEY:-} ]]; then
+  # The key lives only in a private temporary file, removed when this script exits.
+  key_dir=$(mktemp -d) && chmod 700 "$key_dir"
+  trap 'rm -rf "$key_dir"' EXIT
+  print -r -- "$OCEAN_PLATFORM_DEPLOY_KEY" >"$key_dir/id" && chmod 600 "$key_dir/id"
+  export GIT_SSH_COMMAND="ssh -i $key_dir/id -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  [[ -n ${OCEAN_PLATFORM_REPO:-} ]] || repo_url=git@github.com:viveky259259/ocean-platform.git
+fi
 [[ -n $pin ]] || { echo "warning: OCEAN_PLATFORM_PIN is not set; no engine shadow"; exit 0; }
 
 # ocean-platform builds with Node 24 (its .nvmrc); this Mac's Homebrew Node is newer.
