@@ -512,6 +512,22 @@ either Mac.
 machine sent. A received transcript goes to the clipboard only when you click Copy, and is never read aloud, sent
 online or summarized. The design is in [the spec](docs/superpowers/specs/2026-11-03-voice-sync-design.md).
 
+### Sharing to another Mac
+
+Once a Mac follows this one, Ambient shows in the Share menu, next to AirDrop: in Finder, Photos, Safari, Preview and
+any app with a Share button. Choose *Ambient*, pick the Mac and Send. Text and links arrive as a note, under the notch
+and with your voices. Files arrive in the other Mac's Downloads, marked as downloaded so Gatekeeper asks before
+opening an app or script from them, with *Open* and *Show in Finder* under the notch. A folder goes as a zip. A share
+can be up to 20 MB and 20 files. A Mac that's away gets it when it's back, for up to a day; a name that's taken in
+Downloads gets a number, so nothing is replaced.
+
+**How it works.** The Share menu runs `Ambient.app/Contents/PlugIns/AmbientShare.appex`, which macOS sandboxes. It may
+only read and write `~/.ambient/share/`: it reads which Macs to offer from `targets.json`, which the app writes, and
+copies what you shared into a folder there for the app to send. The app sends a file the way it sends a voice, in
+chunks through the same outbox, and the other Mac puts it together, checks it's whole and the size it said, and saves
+it. Ambient adds itself to the Share menu when the first Mac starts following this one and takes itself out when the
+last one stops; in between, System Settings › General › Login Items & Extensions › Sharing turns it on or off.
+
 ## Ambient speaker
 
 Hear your desktop on your laptop. Settings › Voice & Sound › Ambient Speaker installs a speaker called *Ambient* (macOS

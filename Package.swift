@@ -13,6 +13,9 @@ let package = Package(
         .library(name: "AmbientContracts", targets: ["AmbientContracts"]),
         .library(name: "AmbientCore", targets: ["AmbientCore"]),
         .library(name: "AmbientHistory", targets: ["AmbientHistory"]),
+        .library(name: "AmbientShareDrop", targets: ["AmbientShareDrop"]),
+        // The Share menu's extension. scripts/build-app.sh bundles it as Ambient.app/Contents/PlugIns/AmbientShare.appex.
+        .executable(name: "AmbientShare", targets: ["AmbientShareExtension"]),
     ],
     targets: [
         .target(
@@ -27,13 +30,22 @@ let package = Package(
             dependencies: ["AmbientBase", "AmbientContracts"],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
+        // How the Share menu's extension hands what was shared to the app. Foundation only, so the extension stays small.
+        .target(name: "AmbientShareDrop"),
+        .executableTarget(
+            name: "AmbientShareExtension",
+            dependencies: ["AmbientShareDrop"],
+            swiftSettings: [.swiftLanguageMode(.v5), .unsafeFlags(["-application-extension"])],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-application_extension"])]
+        ),
         .executableTarget(name: "ambient", dependencies: ["AmbientCore", "AmbientHistory"]),
         .executableTarget(
             name: "AmbientApp",
-            dependencies: ["AmbientCore", "AmbientHistory"],
+            dependencies: ["AmbientCore", "AmbientHistory", "AmbientShareDrop"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "AmbientBaseTests", dependencies: ["AmbientBase"]),
+        .testTarget(name: "AmbientShareDropTests", dependencies: ["AmbientShareDrop"]),
         // Fixtures/ holds golden files, read by path rather than as resources.
         .testTarget(name: "AmbientContractsTests", dependencies: ["AmbientContracts"], exclude: ["Fixtures"]),
         // Fixtures/ holds golden files, read by path rather than as resources.

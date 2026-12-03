@@ -107,6 +107,7 @@ public final class VoiceOutbox: @unchecked Sendable {
                 voices[v.voice]?.start = at
                 voices[v.voice]?.open = false
                 voices[v.voice]?.clip = true
+            case let .file(at, _, _): voices[v.voice]?.start = at
             case .end, .cancel: voices[v.voice]?.open = false
             default: break
             }

@@ -761,3 +761,167 @@ private func scratch() -> AmbientPaths {
         #expect(kept == [voiceID(2), voiceID(3)])
     }
 }
+
+@Suite struct SharedFileTests {
+    private func inbox(cursor: Int64 = 0, limits: VoiceInbox.Limits = .init()) -> VoiceInbox {
+        VoiceInbox(machine: daily, hub: hub, cursor: VoiceCursor(vseq: cursor), limits: limits)
+    }
+
+    /// The lines that send `data` as file `voice`, from `vseq` on.
+    private func lines(_ data: Data, name: String = "photo.jpg", voice: Int = 1, from vseq: Int64 = 1) -> [VoiceLine] {
+        var parts: [VoiceLine.Part] = [.file(at: now, name: name, bytes: data.count)]
+        var offset = 0, n = 0
+        while offset < data.count {
+            let end = min(offset + VoiceLine.fileChunkBytes, data.count)
+            parts.append(.chunk(n: n, data: data.subdata(in: offset..<end)))
+            offset = end
+            n += 1
+        }
+        parts.append(.end(text: nil))
+        return parts.enumerated().map { line(vseq + Int64($0.offset), voice, $0.element) }
+    }
+
+    private func bytes(_ count: Int) -> Data { Data((0..<count).map { UInt8($0 % 251) }) }
+
+    @Test func fileLinesGoThroughTheDecoderAndFitALine() throws {
+        let start = line(1, .file(at: now, name: "Q3 report – final.pdf", bytes: 123))
+        #expect(try decode(String(decoding: start.encoded(), as: UTF8.self)) == start)
+        let full = line(2, .chunk(n: 0, data: bytes(VoiceLine.fileChunkBytes)))
+        #expect(try decode(String(decoding: full.encoded(), as: UTF8.self)) == full)
+        #expect(full.encoded().count < RemoteEventDecoder.maxLineBytes, "a whole chunk fits the other Mac's line cap")
+    }
+
+    @Test func badFileLinesAreRefused() {
+        let v = voiceID(1)
+        let head = #"{"v":1,"type":"voice","vseq":1,"to":"\#(hub)","voice":"\#(v)","part":"#
+        #expect(throws: RemoteRejection.self) { try decode(head + #""file","ts":1,"name":"a.txt","bytes":0}"#) }
+        #expect(throws: RemoteRejection.self) {
+            try decode(head + #""file","ts":1,"name":"a.txt","bytes":\#(VoiceLine.maxFileBytes + 1)}"#)
+        }
+        #expect(throws: RemoteRejection.self) { try decode(head + #""file","ts":1,"name":"...","bytes":3}"#) }
+        #expect(throws: RemoteRejection.self) { try decode(head + #""file","ts":1,"name":"a","bytes":3,"text":"x"}"#) }
+        #expect(throws: RemoteRejection.self) { try decode(head + #""chunk","n":0,"data":""}"#) }
+        #expect(throws: RemoteRejection.self) { try decode(head + #""chunk","n":0,"data":"not base64!"}"#) }
+    }
+
+    @Test func aFileNameIsOneVisiblePathComponent() throws {
+        #expect(VoiceLine.fileName("photo.jpg") == "photo.jpg")
+        #expect(VoiceLine.fileName("../../.ssh/authorized_keys") == "-..-.ssh-authorized_keys")
+        #expect(VoiceLine.fileName(".zshrc") == "zshrc")
+        #expect(VoiceLine.fileName("a\u{202E}gpj.exe") == "agpj.exe", "no right-to-left override")
+        #expect(VoiceLine.fileName("  ") == nil)
+        let long = String(repeating: "x", count: 300) + ".pdf"
+        let cut = try #require(VoiceLine.fileName(long))
+        #expect(cut.count == VoiceLine.maxFileName)
+        #expect(cut.hasSuffix(".pdf"))
+        // What arrives is cleaned the same way.
+        let sent = line(1, .file(at: now, name: ".hidden", bytes: 1))
+        #expect(try decode(String(decoding: sent.encoded(), as: UTF8.self))?.part == .file(at: now, name: "hidden", bytes: 1))
+    }
+
+    @Test func aFileArrivesWholeAndOnce() {
+        let box = inbox()
+        let data = bytes(VoiceLine.fileChunkBytes * 2 + 10)
+        let all = lines(data)
+        #expect(all.count == 5)
+        var events: [VoiceInboxEvent] = []
+        for l in all.dropLast() {
+            events += box.receive(l, now: now)
+            #expect(box.cursor == 0, "held before the file until it's whole")
+        }
+        #expect(events.isEmpty)
+        let arrived = box.receive(all.last!, now: now)
+        #expect(arrived == [.file(FileArrival(id: voiceID(1), machine: daily, sentAt: now, name: "photo.jpg", data: data))])
+        #expect(box.cursor == 5)
+        // A replay of the same lines finds it done.
+        box.beginConnection()
+        #expect(all.flatMap { box.receive($0, now: now) }.isEmpty)
+    }
+
+    @Test func aFileCutOffReplaysWhole() {
+        let box = inbox()
+        let data = bytes(VoiceLine.fileChunkBytes + 1)
+        let all = lines(data)
+        _ = box.receive(all[0], now: now)
+        _ = box.receive(all[1], now: now)
+        #expect(box.connectionEnded(now: now) == [.ended(id: voiceID(1))])
+        box.beginConnection()
+        let events = all.flatMap { box.receive($0, now: now) }
+        #expect(events.count == 1)
+        guard case let .file(file)? = events.first else { Issue.record("no file"); return }
+        #expect(file.data == data)
+    }
+
+    @Test func chunksOutOfOrderTooManyBytesOrTooFewAreRefused() {
+        let data = bytes(VoiceLine.fileChunkBytes + 1)
+        var all = lines(data)
+
+        let skipped = inbox()
+        _ = skipped.receive(all[0], now: now)
+        #expect(skipped.receive(line(2, 1, .chunk(n: 1, data: Data([1]))), now: now) == [.ended(id: voiceID(1))])
+
+        let over = inbox()
+        _ = over.receive(line(1, 1, .file(at: now, name: "a", bytes: 2)), now: now)
+        #expect(over.receive(line(2, 1, .chunk(n: 0, data: Data([1, 2, 3]))), now: now) == [.ended(id: voiceID(1))])
+
+        let short = inbox()
+        all.remove(at: 2)
+        all[2] = line(3, 1, .end(text: nil))
+        let events = all.flatMap { short.receive($0, now: now) }
+        #expect(events == [.ended(id: voiceID(1))])
+        #expect(short.cursor == 3)
+    }
+
+    @Test func aCancelledFileEnds() {
+        let box = inbox()
+        _ = box.receive(line(1, 1, .file(at: now, name: "a", bytes: 5)), now: now)
+        #expect(box.receive(line(2, 1, .cancel), now: now) == [.ended(id: voiceID(1))])
+        #expect(box.cursor == 2)
+    }
+
+    @Test func filesAndVoicesShareTheInFlightLimitAndTheSizeLimit() {
+        var limits = VoiceInbox.Limits()
+        limits.maxFileBytes = 10
+        let box = inbox(limits: limits)
+        #expect(box.receive(line(1, 1, .file(at: now, name: "big", bytes: 11)), now: now) == [.ended(id: voiceID(1))])
+        _ = box.receive(line(2, 2, .file(at: now, name: "a", bytes: 5)), now: now)
+        _ = box.receive(line(3, 3, .start(at: now)), now: now)
+        #expect(box.receive(line(4, 4, .file(at: now, name: "b", bytes: 5)), now: now) == [.ended(id: voiceID(4))])
+    }
+
+    @Test func aQuietFileIsSweptAway() {
+        let box = inbox()
+        _ = box.receive(line(1, 1, .file(at: now, name: "a", bytes: 5)), now: now)
+        #expect(box.sweep(now: now.addingTimeInterval(121)) == [.ended(id: voiceID(1))])
+        #expect(box.cursor == 1)
+    }
+
+    @Test func theOutboxKeepsAFileForADayAndEndsOneACrashLeftOpen() throws {
+        let dir = scratch().voiceOutbox
+        let box = VoiceOutbox(dir: dir)
+        try box.append(to: hub, voice: voiceID(1), .file(at: now, name: "a", bytes: 1))
+        try box.append(to: hub, voice: voiceID(1), .chunk(n: 0, data: Data([7])))
+        // Ambient stopped here. Starting again, the file is called off rather than left open.
+        let again = VoiceOutbox(dir: dir)
+        again.tidy(now: now.addingTimeInterval(60))
+        let text = try String(contentsOf: again.file, encoding: .utf8)
+        #expect(text.split(separator: "\n").last?.contains(#""part":"cancel""#) == true)
+        again.tidy(now: now.addingTimeInterval(86_401))
+        #expect(try String(contentsOf: again.file, encoding: .utf8).isEmpty, "gone after a day")
+    }
+
+    @Test func aFileRecordHasNoAudio() throws {
+        let paths = scratch()
+        let library = VoiceLibrary(paths: paths)
+        let record = VoiceRecord.file(id: voiceID(1), direction: .received, peer: daily, at: now, name: "a.pdf",
+                                      path: "/Users/me/Downloads/a.pdf")
+        try library.add(record, audio: Data())
+        let again = VoiceLibrary(paths: paths)
+        let kept = try #require(again.record(voiceID(1)))
+        #expect(kept.isFile && !kept.isNote && !kept.hasAudio)
+        #expect(kept.file == "a.pdf")
+        #expect(kept.path == "/Users/me/Downloads/a.pdf")
+        #expect(!FileManager.default.fileExists(atPath: library.audioURL(for: kept).path))
+        #expect(again.received(from: daily.id) == [voiceID(1)], "a replay doesn't save it twice")
+    }
+}
