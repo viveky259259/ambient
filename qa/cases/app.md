@@ -259,7 +259,7 @@ Unless a case says otherwise, `ambient` means `~/.ambient/bin/ambient`.
 - ↓ and ↑ move the selection one pane at a time and stop at the ends.
 - Step 3 reopens on *Alerts*.
 - The window resizes within its minimum and maximum width and can't be made smaller than its minimum size.
-- Tabbed panes show a segmented control: *Agents* (*This Mac*, *Other Machines*), *Appearance* (*Notch*, *Pet*,
+- Tabbed panes show a segmented control: *Agents* (*This Mac*, *Other Machines*, *Phone*), *Appearance* (*Notch*, *Pet*,
   *Dock*, *Wallpaper*), *Voice & Sound* (*Read Aloud*, *Voice Sync*, *Ambient Speaker*, *Ambient Microphone*), and each
   remembers its tab.
 
