@@ -894,3 +894,69 @@ driver's own tests, `Test*` functions named under **Automated by**, live in `Dri
 - Step 5: Desk pastes what it had before.
 - Step 6: Desk pastes what it had before sleeping, not the copy made while it was away. Copies leave Lap's outbox after
   ten minutes.
+
+### SPM-043 · Sharing a file and a link from the Share menu reaches the other Mac
+
+- **Priority:** P0
+- **Type:** both
+- **Covers:** `Sources/AmbientShareExtension/ShareViewController.swift`, `Sources/AmbientShareExtension/main.swift`, `Sources/AmbientShareDrop/ShareDrop.swift`, `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientApp/Island/VoiceCards.swift`, `Sources/AmbientCore/VoiceSync/VoiceInbox.swift`, `Resources/AmbientShare-Info.plist`, `Resources/AmbientShare.entitlements`
+- **Automated by:** `ShareDropTests.aFinishedDraftIsADrop`, `ShareDropTests.targetsRoundTrip`, `ShareTests.aSharedFileGoesThroughTheOutboxInChunks`, `SharedFileTests.aFileArrivesWholeAndOnce`, `SharedFileTests.aFileCutOffReplaysWhole`
+- **Needs:** SPM-028 set up; a photo of a few MB and a folder with a few files on Lap
+
+**Steps**
+
+1. On Lap, right-click the photo in Finder and choose Share › Ambient.
+2. Check that Desk is chosen under *To:* and click Send.
+3. On Desk, click *Open* on the card, then *Show in Finder*.
+4. On Lap, share the folder the same way. In Safari, choose Share › Ambient for the open page.
+5. On Lap, share the photo again, then click Cancel.
+6. Put Desk to sleep. On Lap, share the photo again. Wake Desk after a minute.
+
+**Expected**
+
+- Step 1: a sheet titled *Send with Ambient* shows the photo's name and size, a *To:* menu, and Cancel and Send.
+- Step 2: the sheet closes and Lap's notch says *Sent <photo> to Desk*. Within a few seconds Desk's notch shows *File from
+  Lap* with the name and *Saved in Downloads*.
+- Step 3: the photo opens and matches Lap's byte for byte; Finder shows it in Desk's Downloads.
+- Step 4: the folder arrives as `<folder>.zip`; the page's address arrives at Desk as a note.
+- Step 5: nothing is sent, and `~/.ambient/share/drops/` on Lap is empty.
+- Step 6: Lap says *Desk gets <photo> when it's back*; the photo arrives after Desk wakes, as `<photo> 2.<ext>`.
+
+### SPM-044 · Ambient is in the Share menu only while a Mac follows this one
+
+- **Priority:** P1
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientShareExtension/ShareViewController.swift`, `Resources/AmbientShare-Info.plist`
+- **Automated by:** none
+- **Needs:** a Mac that no other Mac follows, and a second Mac to pair
+
+**Steps**
+
+1. On the unpaired Mac, right-click a file in Finder and open Share.
+2. Pair the second Mac to follow it (`ambient remote add` on the second Mac). Wait ten seconds and open Share again.
+3. Choose Ambient, then choose a text selection in a web page and use Share › Ambient there too.
+4. Remove the pairing, wait ten seconds and open Share again.
+
+**Expected**
+
+- Step 1: Ambient isn't in the Share menu.
+- Step 2: Ambient is in the menu, with Ambient's icon.
+- Step 3: the sheet lists the second Mac; the text shows as the summary.
+- Step 4: Ambient is gone from the menu.
+
+### SPM-045 · A shared file can't escape Downloads, replace a file, or skip the size checks
+
+- **Priority:** P0
+- **Type:** automated
+- **Covers:** `Sources/AmbientShareDrop/ShareDrop.swift`, `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientCore/VoiceSync/VoiceLine.swift`, `Sources/AmbientCore/VoiceSync/VoiceInbox.swift`
+- **Automated by:** `ShareTests.aReceivedFileNeverReplacesOneAndIsMarkedAsDownloaded`, `ShareTests.aNameFromAnotherMacStaysInTheFolder`, `ShareDropTests.aLinkInADropIsBroken`, `ShareDropTests.aManifestNamingAPathIsBroken`, `ShareDropTests.aDraftStaysUnderItsLimits`, `ShareDropTests.safeNames`, `SharedFileTests.aFileNameIsOneVisiblePathComponent`, `SharedFileTests.badFileLinesAreRefused`, `SharedFileTests.chunksOutOfOrderTooManyBytesOrTooFewAreRefused`, `SharedFileTests.filesAndVoicesShareTheInFlightLimitAndTheSizeLimit`
+- **Needs:** nothing
+
+**Steps**
+
+1. Run `swift test --filter 'ShareTests|ShareDropTests|SharedFileTests'`.
+
+**Expected**
+
+- Step 1: every test passes: a received name never leaves Downloads or replaces a file, saved files carry the quarantine
+  mark, a symlink or a path in a drop is refused, and a file's chunks must arrive in order and add up to its size.
