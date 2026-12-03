@@ -11,7 +11,8 @@ struct VoiceCard: View {
         } else if let arrival = voice.arrival {
             ArrivalCard(arrival: arrival, playing: voice.playing == arrival.record.id, copied: voice.copied,
                         onPlay: { voice.togglePlay(arrival.record) }, onCopyText: { voice.copyText(arrival.record) },
-                        onCopyAudio: { voice.copyAudio(arrival.record) }, onDismiss: voice.dismissArrival)
+                        onCopyAudio: { voice.copyAudio(arrival.record) }, onOpen: { voice.openFile(arrival.record) },
+                        onReveal: { voice.revealFile(arrival.record) }, onDismiss: voice.dismissArrival)
         } else if let notice = voice.notice {
             HStack(spacing: 10) {
                 Image(systemName: "waveform").foregroundStyle(.white).accessibilityHidden(true)
@@ -108,7 +109,7 @@ private struct RecordingCard: View {
     }
 }
 
-/// A voice or a note from another Mac: what was said, and a minute to copy it.
+/// A voice, a note or a file from another Mac: what was said, and a minute to copy it, or the file, saved in Downloads.
 private struct ArrivalCard: View {
     let arrival: VoiceSyncController.Arrival
     let playing: Bool
@@ -116,22 +117,26 @@ private struct ArrivalCard: View {
     let onPlay: () -> Void
     let onCopyText: () -> Void
     let onCopyAudio: () -> Void
+    let onOpen: () -> Void
+    let onReveal: () -> Void
     let onDismiss: () -> Void
 
     private var record: VoiceRecord { arrival.record }
+    private var kind: String { record.isFile ? "File" : record.isNote ? "Note" : "Voice" }
+    private var symbol: String { record.isFile ? "doc.fill" : record.isNote ? "text.bubble.fill" : "waveform.circle.fill" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: record.isNote ? "text.bubble.fill" : "waveform.circle.fill")
+                Image(systemName: symbol)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Palette.waiting.color)
                     .accessibilityHidden(true)
-                Text(verbatim: "\(record.isNote ? "Note" : "Voice") from \(record.peer.label)")
+                Text(verbatim: "\(kind) from \(record.peer.label)")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                if !record.isNote {
+                if record.hasAudio {
                     Text(VoiceFormat.clock(record.seconds))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.55))
@@ -151,7 +156,16 @@ private struct ArrivalCard: View {
                 .accessibilityLabel("Dismiss")
             }
             // Plain text from another Mac: never a link, never Markdown.
-            if let text = record.text {
+            if let file = record.file {
+                Text(verbatim: file)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("Saved in Downloads")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
+            } else if let text = record.text {
                 Text(verbatim: text)
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.85))
@@ -159,7 +173,7 @@ private struct ArrivalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                if !record.isNote {
+                if record.hasAudio {
                     Button(action: onPlay) {
                         Label(playing ? "Stop" : "Play", systemImage: playing ? "stop.fill" : "play.fill")
                             .font(.system(size: 11, weight: .medium))
@@ -168,7 +182,11 @@ private struct ArrivalCard: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
-                if !record.isNote {
+                if record.isFile {
+                    CardButton(title: "Show in Finder", prominent: false, action: onReveal)
+                    CardButton(title: "Open", prominent: true, action: onOpen)
+                }
+                if record.hasAudio {
                     CardButton(title: copied == .audio(record.id) ? "Copied" : "Copy Audio", prominent: record.text == nil,
                                action: onCopyAudio)
                 }

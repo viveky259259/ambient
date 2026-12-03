@@ -19,6 +19,11 @@ public struct VoiceLine: Equatable, Sendable {
         case note(at: Date, text: String)
         /// What was copied on the sender, by its clock, for this Mac's clipboard.
         case clip(at: Date, text: String)
+        /// A shared file begins: when it was sent, by the sender's clock, its name, and how many bytes follow in its
+        /// chunks. An `end` finishes it and a `cancel` calls it off, as for a voice.
+        case file(at: Date, name: String, bytes: Int)
+        /// Chunk `n` of a file's bytes.
+        case chunk(n: Int, data: Data)
 
         var name: String {
             switch self {
@@ -29,6 +34,8 @@ public struct VoiceLine: Equatable, Sendable {
             case .cancel: "cancel"
             case .note: "note"
             case .clip: "clip"
+            case .file: "file"
+            case .chunk: "chunk"
             }
         }
     }
@@ -72,6 +79,10 @@ public struct VoiceLine: Equatable, Sendable {
             break
         case let .note(at, text), let .clip(at, text):
             s += #","ts":\#(Int64(at.timeIntervalSince1970)),"text":"# + JSONValue.string(text).serialized()
+        case let .file(at, name, bytes):
+            s += #","ts":\#(Int64(at.timeIntervalSince1970)),"name":"# + JSONValue.string(name).serialized() + #","bytes":\#(bytes)"#
+        case let .chunk(n, data):
+            s += #","n":\#(n),"data":"\#(data.base64EncodedString())""#
         }
         return Data((s + "}").utf8)
     }
@@ -131,6 +142,37 @@ public struct VoiceLine: Equatable, Sendable {
         return clip
     }
 
+    /// Bytes a shared file may have, and all the files shared at once together: they wait in the outbox, which keeps
+    /// 40 MB, as base64.
+    public static let maxFileBytes = 20 << 20
+    /// Bytes of a file in one chunk, which base64 makes `maxData` characters.
+    public static let fileChunkBytes = maxData / 4 * 3
+    /// Characters a file's name may have.
+    public static let maxFileName = 200
+
+    /// A shared file's name as it may go on a line, or arrive from one: one path component, without control or format
+    /// characters, `/` or `:`, not starting with a dot, so it's never hidden or a path, and at most `maxFileName`
+    /// characters, keeping its extension. Nil when nothing's left.
+    public static func fileName(_ name: String) -> String? {
+        let kept = name.unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: false
+            default: true
+            }
+        }
+        var clean = String(String.UnicodeScalarView(kept))
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespaces)
+        while clean.hasPrefix(".") { clean.removeFirst() }
+        clean = clean.trimmingCharacters(in: .whitespaces)
+        guard !clean.isEmpty else { return nil }
+        guard clean.count > maxFileName else { return clean }
+        let ext = (clean as NSString).pathExtension
+        let keep = ext.isEmpty || ext.count > 20 ? "" : "." + ext
+        let base = String(clean.dropLast(keep.count).prefix(maxFileName - keep.count)).trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? String(clean.prefix(maxFileName)) : base + keep
+    }
+
     static func isID(_ s: String) -> Bool {
         s.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil
     }
@@ -142,10 +184,11 @@ enum VoiceLineDecoder {
     static let common: Set<String> = ["v", "type", "vseq", "to", "voice", "part"]
     static let extra: [String: Set<String>] = [
         "start": ["ts"], "audio": ["n", "data"], "text": ["text"], "end": ["text"], "cancel": [], "note": ["ts", "text"], "clip": ["ts", "text"],
+        "file": ["ts", "name", "bytes"], "chunk": ["n", "data"],
     ]
 
     static func line(from members: [JSONValue.Member]) throws(RemoteRejection) -> VoiceLine {
-        let fields = try RemoteEventDecoder.flatFields(members, allowed: common.union(["ts", "n", "data", "text"]))
+        let fields = try RemoteEventDecoder.flatFields(members, allowed: common.union(["ts", "n", "data", "text", "name", "bytes"]))
         for key in ["v", "vseq", "to", "voice", "part"] where fields[key] == nil || fields[key] == .null {
             throw .missingField(key)
         }
@@ -184,6 +227,19 @@ enum VoiceLineDecoder {
             guard let text = try RemoteEventDecoder.string(fields, "text") else { throw .missingField("text") }
             guard let clip = VoiceLine.clipText(text) else { throw .invalid("text") }
             part = .clip(at: try RemoteEventDecoder.timestamp(fields), text: clip)
+        case "file":
+            guard fields["ts"] != nil else { throw .missingField("ts") }
+            guard let raw = try RemoteEventDecoder.string(fields, "name") else { throw .missingField("name") }
+            guard let name = VoiceLine.fileName(raw) else { throw .invalid("name") }
+            let bytes = try RemoteEventDecoder.integer(fields, "bytes", in: 1...Int64(VoiceLine.maxFileBytes))
+            part = .file(at: try RemoteEventDecoder.timestamp(fields), name: name, bytes: Int(bytes))
+        case "chunk":
+            let n = try RemoteEventDecoder.integer(fields, "n", in: 0...Int64(VoiceLine.maxChunk))
+            guard let base64 = try RemoteEventDecoder.string(fields, "data") else { throw .missingField("data") }
+            guard base64.utf8.count <= VoiceLine.maxData, let data = Data(base64Encoded: base64), !data.isEmpty else {
+                throw .invalid("data")
+            }
+            part = .chunk(n: Int(n), data: data)
         default:
             part = .cancel
         }

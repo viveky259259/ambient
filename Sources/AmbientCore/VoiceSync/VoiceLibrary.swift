@@ -2,7 +2,7 @@ import Foundation
 import AmbientBase
 import AmbientContracts
 
-/// One voice or typed note, sent or received, as the library keeps it.
+/// One voice, typed note or shared file, sent or received, as the library keeps it.
 public struct VoiceRecord: Codable, Equatable, Identifiable, Sendable {
     public enum Direction: String, Codable, Sendable { case sent, received }
 
@@ -16,6 +16,10 @@ public struct VoiceRecord: Codable, Equatable, Identifiable, Sendable {
     public var text: String?
     /// True for a typed note, which has no audio. Left out for a voice, so a library from before notes reads the same.
     private var note: Bool?
+    /// A shared file's name, which has no audio either. The library doesn't keep the file.
+    public private(set) var file: String?
+    /// Where a received file was saved, which the user may since have moved.
+    public private(set) var path: String?
 
     public init(id: String, direction: Direction, peer: MachineRef, recordedAt: Date, seconds: Double, text: String?,
                 note: Bool = false) {
@@ -28,7 +32,19 @@ public struct VoiceRecord: Codable, Equatable, Identifiable, Sendable {
         self.note = note ? true : nil
     }
 
+    /// A file shared with, or by, this Mac: `path` is where a received one was saved.
+    public static func file(id: String, direction: Direction, peer: MachineRef, at: Date, name: String,
+                            path: String? = nil) -> VoiceRecord {
+        var record = VoiceRecord(id: id, direction: direction, peer: peer, recordedAt: at, seconds: 0, text: nil)
+        record.file = name
+        record.path = path
+        return record
+    }
+
     public var isNote: Bool { note == true }
+    public var isFile: Bool { file != nil }
+    /// A voice, which plays. A note or a file doesn't.
+    public var hasAudio: Bool { !isNote && !isFile }
 
     /// The audio's file name in the library's `audio` folder.
     public var audioFile: String { "\(id).aac" }
@@ -107,10 +123,10 @@ public final class VoiceLibrary {
         Set(voices.filter { $0.direction == .received && $0.peer.id == machine }.map(\.id))
     }
 
-    /// Adds a voice with its audio, or a note, which has none. `cursor`, when given, is saved in the same write.
+    /// Adds a voice with its audio, or a note or file, which have none. `cursor`, when given, is saved in the same write.
     public func add(_ record: VoiceRecord, audio: Data, cursor: (machine: String, cursor: VoiceCursor)? = nil) throws {
         try prepare()
-        if !record.isNote {
+        if record.hasAudio {
             let file = audioURL(for: record)
             try audio.write(to: file, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)

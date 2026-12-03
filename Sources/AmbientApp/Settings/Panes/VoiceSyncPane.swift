@@ -149,17 +149,17 @@ private struct VoiceRow: View {
                 Text(verbatim: "\(record.direction == .received ? "From" : "To") \(record.peer.label)")
                     .font(Theme.Fonts.rowEmphasis)
                 Text([record.recordedAt.formatted(date: .abbreviated, time: .shortened),
-                      record.isNote ? "Note" : VoiceFormat.clock(record.seconds)]
+                      record.isFile ? "File" : record.isNote ? "Note" : VoiceFormat.clock(record.seconds)]
                     .joined(separator: " · "))
                     .font(Theme.Fonts.caption)
                     .foregroundStyle(.secondary)
-                Text(verbatim: record.text ?? "No transcript")
+                Text(verbatim: record.file ?? record.text ?? "No transcript")
                     .font(Theme.Fonts.caption)
-                    .foregroundStyle(record.text == nil ? .tertiary : .secondary)
+                    .foregroundStyle(record.file == nil && record.text == nil ? .tertiary : .secondary)
                     .lineLimit(2)
             }
             Spacer(minLength: Theme.Space.sm)
-            if !record.isNote {
+            if record.hasAudio {
                 Button {
                     voice.togglePlay(record)
                 } label: {
@@ -170,7 +170,12 @@ private struct VoiceRow: View {
             }
             Menu {
                 if record.text != nil { Button("Copy Text") { voice.copyText(record) } }
-                if !record.isNote {
+                // A sent file isn't kept here: only a received one has a place to show.
+                if record.isFile, record.direction == .received {
+                    Button("Open") { voice.openFile(record) }
+                    Button("Show in Finder") { voice.revealFile(record) }
+                }
+                if record.hasAudio {
                     Button("Copy Audio") { voice.copyAudio(record) }
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([voice.audioURL(for: record)]) }
                 }
