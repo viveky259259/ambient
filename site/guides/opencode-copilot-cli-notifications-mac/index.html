@@ -12,7 +12,7 @@
   <meta property="og:title" content="How to get notified when OpenCode or Copilot CLI finishes on Mac">
   <meta property="og:description" content="OpenCode&#x27;s attention settings and a plugin, Copilot CLI&#x27;s agentStop and notification hooks, and Ambient, compared.">
   <meta property="og:image" content="https://yaml.cafe/assets/og.png">
-  <meta property="article:modified_time" content="2026-11-05">
+  <meta property="article:modified_time" content="2026-12-04">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="/assets/favicon-64.png">
@@ -34,7 +34,7 @@
       "mainEntityOfPage": "https://yaml.cafe/guides/opencode-copilot-cli-notifications-mac/",
       "image": "https://yaml.cafe/assets/og.png",
       "datePublished": "2026-11-05T00:00:00+00:00",
-      "dateModified": "2026-11-05T00:00:00+00:00",
+      "dateModified": "2026-12-04T00:00:00+00:00",
       "inLanguage": "en",
       "proficiencyLevel": "Beginner",
       "about": [
@@ -107,10 +107,10 @@
         },
         {
           "@type": "Question",
-          "name": "Why does Ambient call its OpenCode and Copilot CLI support beta?",
+          "name": "Why is Ambient's Copilot CLI support still beta?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Both connections follow each tool's documented events but haven't yet been exercised against the tool itself the way the Claude Code, Codex and Gemini CLI ones have. If something doesn't show, run ambient doctor and open an issue on GitHub."
+            "text": "The Copilot CLI connection follows its documented hooks but hasn't yet been run against Copilot CLI itself. OpenCode left beta in November 2026, after a live test with OpenCode 2.2.6, and works with OpenCode 1.4 through 2.x. If something doesn't show, run ambient doctor and open an issue on GitHub."
           }
         },
         {
@@ -139,9 +139,9 @@
   <article>
     <p class="crumbs"><a href="/">Ambient</a> › <a href="/guides/">Guides</a></p>
     <h1>How to get notified when OpenCode or Copilot CLI finishes on Mac</h1>
-    <p class="meta">Updated <time datetime="2026-11-05">November 5, 2026</time> · 5 min read</p>
+    <p class="meta">Updated <time datetime="2026-12-04">December 4, 2026</time> · 5 min read</p>
 
-    <p class="answer"><strong>OpenCode:</strong> set <code>attention.enabled</code> to <code>true</code> in <code>~/.config/opencode/tui.json</code> for a desktop notification and a sound when a session finishes, asks a question, needs permission or fails; or write a small plugin on <code>session.idle</code>. <strong>Copilot CLI:</strong> it has no notification setting of its own, but a hook file in <code>~/.copilot/hooks/</code> can run <code>osascript</code> on <code>agentStop</code> and <code>notification</code>. <strong>Ambient</strong> connects to both, in beta, with one click, and shows them next to your Claude Code, Codex and Gemini CLI sessions.</p>
+    <p class="answer"><strong>OpenCode:</strong> set <code>attention.enabled</code> to <code>true</code> in <code>~/.config/opencode/tui.json</code> for a desktop notification and a sound when a session finishes, asks a question, needs permission or fails; or write a small plugin on <code>session.idle</code>. <strong>Copilot CLI:</strong> it has no notification setting of its own, but a hook file in <code>~/.copilot/hooks/</code> can run <code>osascript</code> on <code>agentStop</code> and <code>notification</code>. <strong>Ambient</strong> connects to both with one click (Copilot CLI in beta), and shows them next to your Claude Code, Codex and Gemini CLI sessions.</p>
 
     <p class="top-cta"><a class="btn small" href="/" data-umami-event="Get Ambient" data-umami-event-from="guide-opencode-copilot-cli-notifications-mac-top">Get Ambient</a> <span>Free for macOS 14 and later.</span></p>
 
@@ -189,11 +189,11 @@ export const Notify = async ({ $ }) =&gt; ({
     <p>Copilot waits for an <code>agentStop</code> hook and reads its output as a decision, so keep the command quick and silent: printing nothing means “carry on as usual”. The <code>matcher</code> on <code>notification</code> is a regular expression on the notification type; without it the hook also fires for finished background shells and subagents. Start a new session for the file to be picked up.</p>
 
     <h2>Ambient: both agents, one place</h2>
-    <p>Ambient shows every agent on your Mac in one notch island, menu bar list and set of notifications, most urgent first: <em>needs you</em>, then <em>error</em>, <em>done</em> and <em>working</em>. OpenCode and GitHub Copilot CLI are supported in beta alongside Claude Code, Codex, Gemini CLI, Antigravity and Cursor. Connect them under Settings › Agents, or from a terminal:</p>
+    <p>Ambient shows every agent on your Mac in one notch island, menu bar list and set of notifications, most urgent first: <em>needs you</em>, then <em>error</em>, <em>done</em> and <em>working</em>. OpenCode is supported alongside Claude Code, Codex, Gemini CLI, Antigravity and Cursor, and GitHub Copilot CLI in beta. Connect them under Settings › Agents, or from a terminal:</p>
     <pre><code>~/.ambient/bin/ambient install opencode copilot
 ~/.ambient/bin/ambient doctor</code></pre>
     <p>For OpenCode that writes a plugin of Ambient's own, <code>~/.config/opencode/plugins/ambient.js</code>, which turns <code>session.idle</code>, <code>permission.asked</code>, <code>session.error</code> and the rest into events for the local <code>ambient</code> command without waiting for it. For Copilot CLI it writes a hook file of its own, <code>~/.copilot/hooks/ambient.json</code>, one entry per event. Neither touches any file you wrote, and <code>ambient uninstall</code> removes them. Ambient then shows prompts, tools and finished or failed turns for both, and <em>needs you</em> for OpenCode's permission requests and Copilot's permission prompts and questions. As with every agent, banners and chimes come only for moments that need you, and stay quiet while you're already in the terminal running the agent.</p>
-    <p><em>Beta</em> means the connection follows each tool's documented events but hasn't yet been run against the tool itself the way the others have. If a state doesn't show, <code>ambient doctor</code> checks the chain, and the <a href="https://github.com/viveky259259/ambient/issues">issue tracker</a> is the place to say so.</p>
+    <p><em>Beta</em> means the Copilot CLI connection follows its documented events but hasn't yet been run against Copilot CLI itself the way the others have. If a state doesn't show, <code>ambient doctor</code> checks the chain, and the <a href="https://github.com/viveky259259/ambient/issues">issue tracker</a> is the place to say so.</p>
 
     <div class="try">
       <h2>Stop babysitting terminals.</h2>
@@ -207,8 +207,8 @@ export const Notify = async ({ $ }) =&gt; ({
     <p>Not until you turn it on. The TUI's attention feature is off by default; set <code>attention.enabled</code> to <code>true</code> in <code>~/.config/opencode/tui.json</code> and you get a desktop notification and a sound for completed sessions, questions, permissions and errors. The OpenCode desktop app sends system notifications on its own.</p>
     <h3>Does Copilot CLI have a notification setting?</h3>
     <p>Not one documented in its command or settings reference. What it does have is hooks: a JSON file in <code>~/.copilot/hooks/</code> can run a command on <code>agentStop</code>, when a turn ends, and on <code>notification</code>, when it asks for permission or a question. Ambient uses those same hooks.</p>
-    <h3>Why does Ambient call its OpenCode and Copilot CLI support beta?</h3>
-    <p>Both connections follow each tool's documented events but haven't yet been exercised against the tool itself the way the Claude Code, Codex and Gemini CLI ones have. If something doesn't show, run <code>ambient doctor</code> and open an issue on GitHub.</p>
+    <h3>Why is Ambient's Copilot CLI support still beta?</h3>
+    <p>The Copilot CLI connection follows its documented hooks but hasn't yet been run against Copilot CLI itself. OpenCode left beta in November 2026, after a live test with OpenCode 2.2.6, and works with OpenCode 1.4 through 2.x. If something doesn't show, run <code>ambient doctor</code> and open an issue on GitHub.</p>
     <h3>Can I get a sound instead of a banner?</h3>
     <p>Yes. OpenCode's attention settings play a sound of their own, with a volume and custom sound files per event. In a Copilot CLI hook, swap <code>osascript</code> for <code>afplay /System/Library/Sounds/Glass.aiff</code>. Ambient plays a different two-note chime for <em>needs you</em>, <em>done</em> and <em>error</em>, for every agent it tracks.</p>
 
@@ -230,6 +230,7 @@ export const Notify = async ({ $ }) =&gt; ({
     <a href="/guides/">Guides</a>
     <a href="/requests/">Requests</a>
     <a href="https://github.com/viveky259259/ambient">GitHub</a>
+    <a href="/about/">About</a>
     <a href="/contact/">Contact</a>
     <a href="/privacy.html">Privacy</a>
     <span class="spacer">Claude, Codex, Gemini, Copilot and OpenCode are trademarks of their owners. Ambient isn't affiliated with Anthropic, OpenAI, Google, GitHub or the OpenCode project.</span>
