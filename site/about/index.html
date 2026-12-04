@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About Ambient and its maker — yaml.cafe</title>
+  <meta name="description" content="Who makes Ambient, the free, open source notch app for Claude Code, Codex and other coding agents on Mac, why it exists, how it's built and every release so far.">
+  <link rel="canonical" href="https://yaml.cafe/about/">
+  <meta property="og:type" content="profile">
+  <meta property="og:site_name" content="Ambient">
+  <meta property="og:url" content="https://yaml.cafe/about/">
+  <meta property="og:title" content="About Ambient and its maker">
+  <meta property="og:description" content="Who makes Ambient, why it exists, how it's built and every release so far.">
+  <meta property="og:image" content="https://yaml.cafe/assets/og.png">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="https://cloud.umami.is/script.js" data-website-id="5071a34e-e2ce-4556-b044-90c5bd1c2ee9" data-domains="yaml.cafe" data-do-not-track="true"></script>
+  <script defer src="/vendor/web-vitals-6.2.2.js"></script>
+  <script defer src="/perf.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ProfilePage",
+    "@id": "https://yaml.cafe/about/#page",
+    "name": "About Ambient and its maker",
+    "url": "https://yaml.cafe/about/",
+    "isPartOf": { "@id": "https://yaml.cafe/#website" },
+    "dateCreated": "2026-12-04T00:00:00+00:00",
+    "dateModified": "2026-12-04T00:00:00+00:00",
+    "mainEntity": {
+      "@type": "Person",
+      "@id": "https://yaml.cafe/about/#vivek",
+      "name": "Vivek Yadav",
+      "url": "https://yaml.cafe/about/",
+      "jobTitle": "Software engineer",
+      "worksFor": { "@id": "https://yaml.cafe/#org" },
+      "knowsAbout": ["macOS apps", "Swift", "AI coding agents", "Claude Code", "Developer tools"],
+      "sameAs": [
+        "https://github.com/viveky259259",
+        "https://x.com/viveky259259",
+        "https://about.me/vivek.yadav"
+      ]
+    }
+  }
+  </script>
+</head>
+<body>
+<nav class="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/assets/icon-256.png" alt="">Ambient</a>
+    <a class="btn small push" href="/" data-umami-event="Get Ambient" data-umami-event-from="about-nav">Get Ambient</a>
+  </div>
+</nav>
+<main class="page">
+  <h1>About Ambient</h1>
+  <p class="answer">Ambient is a free, open source Mac app that shows what your coding agents are doing at the notch and tells you the moment one needs you. It's made by Vivek Yadav under the name yaml.cafe, released under the MIT license, and has no accounts and no telemetry.</p>
+
+  <h2>Who makes it</h2>
+  <p>I'm Vivek Yadav, a software engineer working on agent systems and developer tools. Before that I worked at FlutterFlow, Tata Digital and ZestMoney. I write Ambient's code, its site and these guides, and email to <a href="mailto:vivek.yadav@stringswaytech.com">vivek.yadav@stringswaytech.com</a> comes to me.</p>
+  <p>Find me on <a href="https://github.com/viveky259259">GitHub</a> and <a href="https://x.com/viveky259259">X</a>.</p>
+
+  <h2>Why it exists</h2>
+  <p>I run several Claude Code and Codex sessions at once, in terminal tabs, tmux panes and the desktop apps. Too often one of them had been waiting for my permission in a tab I wasn't looking at, and I'd find out long after. Ambient puts every session's state at the notch, most urgent first, chimes only when an agent needs you or finishes, and one click takes you back to the exact tab, pane or chat. I've used it every day since September 2026.</p>
+
+  <h2>How it's built</h2>
+  <ul>
+    <li><strong>Native:</strong> written in Swift and SwiftUI, a universal build for Apple silicon and Intel, macOS 14 or later.</li>
+    <li><strong>Signed and notarized:</strong> every release is signed with a Developer ID and notarized by Apple.</li>
+    <li><strong>Hooks, not scraping:</strong> each agent's own hooks run Ambient's small command-line tool, which sends one line over a local Unix socket. It finishes in about 15 ms and never blocks the agent.</li>
+    <li><strong>Private:</strong> no accounts, no analytics in the app. It goes online only when you ask it to, such as the one-time offline voice download.</li>
+    <li><strong>Open:</strong> the whole app is on <a href="https://github.com/viveky259259/ambient">GitHub</a> under the MIT license. Claude Code helped write a good share of it, and I review every change.</li>
+  </ul>
+
+  <h2>Releases</h2>
+  <p>Ambient shipped its first version on September 26, 2026. The full list of changes is in the <a href="https://github.com/viveky259259/ambient/blob/main/CHANGELOG.md">changelog</a>.</p>
+  <ul>
+    <li><strong>0.10.0</strong>, November 17, 2026: Ambient Microphone, one Mac's microphone on another</li>
+    <li><strong>0.9.0</strong>, November 17, 2026: Ambient speaker, and Settings in seven panes instead of thirteen</li>
+    <li><strong>0.8.0</strong>, November 3, 2026: Homebrew, answering permission prompts from the island, agents on other Macs over ssh</li>
+    <li><strong>0.6.0</strong>, October 10, 2026: the desktop pet</li>
+        <li><strong>0.1.0</strong>, September 26, 2026: the first release, with the notch island, notifications and chimes, and click to return</li>
+  </ul>
+
+  <h2>Get it</h2>
+  <p>Download it free from <a href="/">yaml.cafe</a>, or install it with Homebrew: <code>brew install --cask viveky259259/tap/ambient</code>. Ideas and bug reports are welcome on the <a href="/requests/">requests board</a>, by <a href="/contact/">email</a> or on <a href="https://github.com/viveky259259/ambient/issues">GitHub</a>.</p>
+</main>
+<footer>
+  <div class="wrap">
+    <span>© 2026 yaml.cafe</span>
+    <a href="/guides/">Guides</a>
+    <a href="/requests/">Requests</a>
+    <a href="https://github.com/viveky259259/ambient">GitHub</a>
+    <a href="/about/">About</a>
+    <a href="/contact/">Contact</a>
+    <a href="/privacy.html">Privacy</a>
+    <span class="spacer">Claude, Codex and Gemini are trademarks of their owners. Ambient isn't affiliated with Anthropic, OpenAI or Google.</span>
+  </div>
+</footer>
+</body>
+</html>
