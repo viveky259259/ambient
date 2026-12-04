@@ -9,6 +9,10 @@ final class PermissionDesk: ObservableObject {
     /// The prompt on the island, and how many are waiting in all.
     @Published private(set) var current: PermissionQueue.Entry?
     @Published private(set) var count = 0
+    /// Every prompt waiting, oldest first, for the phone.
+    @Published private(set) var entries: [PermissionQueue.Entry] = []
+    /// Whether a phone is paired: then prompts wait for it even with the island off, and for at least a minute.
+    var phoneLinked: () -> Bool = { false }
 
     private let prefs: Preferences
     private var queue = PermissionQueue()
@@ -41,8 +45,10 @@ final class PermissionDesk: ObservableObject {
     private func enqueue(_ ask: PermissionAsk, waiter: Waiter) {
         // Hand it straight back when the island can't show it, or when the user is already in the agent's app
         // and would rather answer there.
-        guard prefs.answerPermissions, prefs.islandEnabled, !HostActivator.isFrontmost(ask.event.host),
-              queue.add(ask, now: Date(), wait: TimeInterval(prefs.permissionWait)) else {
+        let phone = phoneLinked()
+        let wait = phone ? max(prefs.permissionWait, PermissionSettings.waits.last ?? 60) : prefs.permissionWait
+        guard prefs.answerPermissions, prefs.islandEnabled || phone, !HostActivator.isFrontmost(ask.event.host),
+              queue.add(ask, now: Date(), wait: TimeInterval(wait)) else {
             waiter.resolve(.ask)
             return
         }
@@ -65,6 +71,7 @@ final class PermissionDesk: ObservableObject {
     private func publish() {
         if current != queue.current { current = queue.current }
         if count != queue.entries.count { count = queue.entries.count }
+        if entries != queue.entries { entries = queue.entries }
         if queue.entries.isEmpty {
             timer?.invalidate()
             timer = nil

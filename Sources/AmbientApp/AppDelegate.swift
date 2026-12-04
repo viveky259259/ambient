@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var permissions = PermissionDesk(model: model, prefs: prefs)
     private lazy var hookDoctor = HookDoctor(paths: paths, model: model)
     private var remote: RemoteCoordinator?
+    private var phone: PhoneLink?
     private var island: IslandController?
     private var pet: PetController?
     private var notifier: Notifier?
@@ -67,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let remote = RemoteCoordinator(paths: paths, model: model, voice: voiceSync)
         remote.start()
         self.remote = remote
+        let phone = PhoneLink(paths: paths, model: model, permissions: permissions, prefs: prefs)
+        permissions.phoneLinked = { [weak phone] in phone?.isLinked ?? false }
+        phone.start()
+        self.phone = phone
         // Plays on the Mac it played on when Ambient quit.
         speaker.resume()
         // Lends this Mac's microphone, and uses another's, as it did when Ambient quit.
@@ -160,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.quit()
         mic.quit()
         remote?.stop()
+        phone?.stop()
         server?.stop()
         kokoro?.shutDown()
         // The board's model runs in a process of its own, which would otherwise keep loading or generating.
@@ -175,9 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Setup window
 
     func showSetup() {
-        if setupWindow == nil, let notifier, let wallpaper, let remote {
+        if setupWindow == nil, let notifier, let wallpaper, let remote, let phone {
             let setup = SetupModel(paths: paths, notifier: notifier)
-            let view = SettingsView(setup: setup, prefs: prefs, model: model, remote: remote, wallpaper: wallpaper,
+            let view = SettingsView(setup: setup, prefs: prefs, model: model, remote: remote, phone: phone, wallpaper: wallpaper,
                                     speech: speech, voicePack: voicePack, shortcuts: shortcuts,
                                     voiceSync: voiceSync, voiceShortcuts: voiceShortcuts, speaker: speaker, mic: mic,
                                     onDemo: { [weak self] in self?.playDemo() },

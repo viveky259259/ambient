@@ -68,6 +68,12 @@ final class Preferences: ObservableObject {
     @Published var answerPermissions: Bool { didSet { savePermissions() } }
     /// Seconds the island waits for an answer before the agent asks in its own way.
     @Published var permissionWait: Int { didSet { savePermissions() } }
+    /// Write each phone review's summary with agy (Gemini). Sends the diff to Google, so it's off by default.
+    @Published var phoneSummaries: Bool { didSet { defaults.set(phoneSummaries, forKey: "phoneSummaries") } }
+    /// How phones reach this Mac: "tailscale" (the relay runs here, published on the user's tailnet) or "custom".
+    @Published var phoneConnection: String { didSet { defaults.set(phoneConnection, forKey: "phoneConnection") } }
+    /// The relay address for the custom connection.
+    @Published var phoneCustomRelay: String { didSet { defaults.set(phoneCustomRelay, forKey: "phoneCustomRelay") } }
     private let paths: AmbientPaths
 
     // MARK: - Task board local LLM (local-agent MCP)
@@ -166,6 +172,9 @@ final class Preferences: ObservableObject {
             "clipboardShare": false,
         ])
         islandEnabled = defaults.bool(forKey: "islandEnabled")
+        phoneSummaries = defaults.bool(forKey: "phoneSummaries")
+        phoneConnection = defaults.string(forKey: "phoneConnection") ?? "tailscale"
+        phoneCustomRelay = defaults.string(forKey: "phoneCustomRelay") ?? ""
         islandShowsWorking = defaults.bool(forKey: "islandShowsWorking")
         notificationsEnabled = defaults.bool(forKey: "notificationsEnabled")
         soundsEnabled = defaults.bool(forKey: "soundsEnabled")

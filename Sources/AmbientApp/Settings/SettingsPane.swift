@@ -66,12 +66,13 @@ extension SettingsTab {
 }
 
 enum AgentsTab: String, SettingsTab {
-    case thisMac, otherMachines
+    case thisMac, otherMachines, phone
 
     var title: String {
         switch self {
         case .thisMac: "This Mac"
         case .otherMachines: "Other Machines"
+        case .phone: "Phone"
         }
     }
 
@@ -79,6 +80,7 @@ enum AgentsTab: String, SettingsTab {
         switch self {
         case .thisMac: "Ambient listens to your agents through lightweight hooks."
         case .otherMachines: "Agents on your other machines, over your own ssh. No accounts, relays or open ports."
+        case .phone: "Answer prompts and review finished work from your phone or a browser."
         }
     }
 }
