@@ -270,3 +270,48 @@ yet. Open it on your Mac.*
 
 **Known gap:** chats in editors (VS Code, Cursor) come to the front by window title; the message goes wherever that
 window's keyboard focus is, which may not be the agent's chat box.
+
+### PHN-011 · A chat's latest messages show on the phone, read from its transcript
+
+- **Priority:** P1
+- **Type:** both
+- **Covers:** `Sources/AmbientCore/Phone/ChatTranscript.swift`, `Sources/AmbientApp/Phone/PhoneLink.swift`, `Sources/AmbientCore/Phone/PhoneProtocol.swift`
+- **Automated by:** `ChatTranscriptTests.testReadsAClaudeChatWithoutTheAgentsOwnNotes`, `ChatTranscriptTests.testReadsACodexRollout`, `ChatTranscriptTests.testAgentsWithoutATranscriptHereGiveNothing`, `ChatTranscriptTests.testReadsOnlyTheEndOfABigTranscriptAndKeepsUnderTheFrameLimit`, `ChatTranscriptTests.testDecodesChatRequestsAndCarriesTheLinesBack`
+- **Needs:** a paired device (PHN-001); a Claude Code or Codex session with a few turns
+
+**Steps**
+
+1. In the app, under **CHATS**, open the Claude Code session.
+2. On the Mac, send that session one more prompt and wait for its answer.
+3. Open a chat from an agent other than Claude Code or Codex.
+
+**Expected**
+
+- Step 1: the chat shows its latest messages, oldest first: what you asked, the agent's answers and the tools it ran,
+  without the agent's own notes. A message box for that agent sits at the bottom.
+- Step 2: the new prompt and answer appear on the phone while the chat is open, without reopening it.
+- Step 3: no messages are shown for that agent, and nothing is made up in their place.
+
+### PHN-012 · See the window: a picture of the chat's window on the Mac, or a tmux pane's text
+
+- **Priority:** P1
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/Phone/WindowShot.swift`, `Sources/AmbientApp/Phone/ChatDelivery.swift`, `Sources/AmbientCore/Phone/PhoneProtocol.swift`
+- **Automated by:** `PhoneLinkCoreTests.testDecodesScreenshotRequestsAndCarriesThePictureBack`
+- **Needs:** a paired device (PHN-001); a chat in a terminal window and one in a tmux pane
+
+**Steps**
+
+1. Turn Screen Recording off for Ambient (System Settings › Privacy & Security). In the app, open a chat and tap
+   **See the window**.
+2. Turn Screen Recording on for Ambient. Leave the Mac alone for 3 seconds, then tap **See the window** again.
+3. While typing on the Mac, tap **Take again**.
+4. Open the tmux chat and tap **See the window**.
+
+**Expected**
+
+- Step 1: the phone shows *Allow Screen Recording for Ambient: Settings › Agents › Phone on your Mac.* and no picture.
+- Step 2: the chat comes to the front on the Mac, and **Window on the Mac** shows that one window, nothing else on the
+  screen.
+- Step 3: no picture is taken; the phone shows *Someone is using this Mac right now. Try again in a few seconds.*
+- Step 4: the phone shows the pane's text instead of a picture.
