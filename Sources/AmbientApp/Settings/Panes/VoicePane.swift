@@ -7,6 +7,7 @@ struct VoicePane: View {
     @ObservedObject var voicePack: VoicePackInstaller
     @ObservedObject var speech: SpeechController
     @ObservedObject var shortcuts: ShortcutCenter
+    @ObservedObject var dictationShortcuts: ShortcutCenter
 
     @State private var apiKey = ""
     @State private var loadedKey = ""
@@ -25,6 +26,13 @@ struct VoicePane: View {
                             subtitle: "Lets Ambient read the selected text when you press the shortcut.") {
                     PermissionControl(allowed: accessGranted ? true : nil, ask: { SelectionReader.askForAccess() },
                                       openSettings: { SelectionReader.askForAccess() })
+                }
+            }
+            SettingsSection(header: "Dictation",
+                            footer: "Works in any app's text field. Your words are recognized on this Mac and typed where the cursor is. Uses the Accessibility access above, the microphone and speech recognition.") {
+                SettingsRow(title: "Shortcut",
+                            subtitle: "Hold it and talk, then let go. Or tap it, talk, and press it again.") {
+                    ShortcutRecorder(center: dictationShortcuts, name: "Dictation shortcut")
                 }
             }
             SettingsSection(footer: nil) {

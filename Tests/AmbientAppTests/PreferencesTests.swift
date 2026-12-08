@@ -24,6 +24,7 @@ import Testing
         #expect(p.onlineBaseURL == "http://localhost:8880/v1")
         #expect(p.speechRate == 1.0 && !p.speechReadsCode && !p.speechAccessExplained)
         #expect(p.speechShortcut == nil)
+        #expect(p.dictationShortcut == nil && !p.dictationAccessExplained)
         #expect(!p.taskLLMEnabled && p.taskLLMMCPURL == "http://127.0.0.1:5051/mcp")
         #expect(p.taskLLMModelID == "hf:mlx-community/Qwen2.5-0.5B-Instruct-4bit")
         #expect(p.taskLLMModelPath.isEmpty && p.taskLLMPython.isEmpty && !p.taskLLMReadTranscripts)

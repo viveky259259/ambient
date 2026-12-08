@@ -22,6 +22,7 @@ final class IslandController {
     private let speech: SpeechController
     private let permissions: PermissionDesk
     private let voice: VoiceSyncController
+    private let dictation: DictationController
     private let viewModel: IslandViewModel
     private let panel: IslandPanel
     private var cancellables: Set<AnyCancellable> = []
@@ -38,14 +39,15 @@ final class IslandController {
     private var reportedMenu: (size: CGSize, geometry: IslandGeometry)?
 
     init?(model: AppModel, prefs: Preferences, speech: SpeechController, permissions: PermissionDesk,
-          voice: VoiceSyncController, onSettings: @escaping () -> Void) {
+          voice: VoiceSyncController, dictation: DictationController, onSettings: @escaping () -> Void) {
         guard let geometry = IslandGeometry.current() else { return nil }
         self.model = model
         self.prefs = prefs
         self.speech = speech
         self.permissions = permissions
         self.voice = voice
-        viewModel = IslandViewModel(geometry: geometry, voice: voice)
+        self.dictation = dictation
+        viewModel = IslandViewModel(geometry: geometry, voice: voice, dictation: dictation)
 
         panel = IslandPanel(contentRect: geometry.panelFrame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -144,6 +146,11 @@ final class IslandController {
                 self?.refresh()
             }
             .store(in: &cancellables)
+        // Whether it's idle picks the presentation; the row follows the words and the level itself.
+        dictation.$state.map { $0 != .idle }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
         prefs.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
@@ -191,10 +198,14 @@ final class IslandController {
         if !prefs.islandEnabled {
             // Off, it still shows a voice, which has nowhere else to go: the one being recorded, one that came, and what
             // the shortcut has to say.
-            next = voice.outgoing != nil || voice.arrival != nil || voice.notice != nil ? .voice : .hidden
+            next = dictation.state != .idle ? .dictation
+                : voice.outgoing != nil || voice.arrival != nil || voice.notice != nil ? .voice : .hidden
         } else if let entry = viewModel.permission {
             // Ahead of hovering too: reaching for Allow or Deny mustn't swap the prompt for the session list.
             next = .permission(entry.ask.id)
+        } else if dictation.state != .idle {
+            // You're talking to it right now, so it goes ahead of everything but a prompt.
+            next = .dictation
         } else if voice.outgoing != nil || voice.arrival != nil || voice.notice != nil {
             // Ahead of hovering too, so reaching for Send or Copy doesn't swap the card for the session list.
             next = .voice

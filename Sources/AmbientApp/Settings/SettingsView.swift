@@ -16,6 +16,7 @@ struct SettingsView: View {
     let voiceShortcuts: ShortcutCenter
     let speaker: SpeakerController
     let mic: MicController
+    let dictationShortcuts: ShortcutCenter
     let onDemo: () -> Void
     let onPreviewSound: (Mood) -> Void
     let onDone: () -> Void
@@ -135,7 +136,8 @@ struct SettingsView: View {
         case .voice:
             TabbedPane(pane: .voice, selection: $voiceTab) { tab in
                 switch tab {
-                case .readAloud: VoicePane(prefs: prefs, voicePack: voicePack, speech: speech, shortcuts: shortcuts)
+                case .readAloud: VoicePane(prefs: prefs, voicePack: voicePack, speech: speech, shortcuts: shortcuts,
+                                           dictationShortcuts: dictationShortcuts)
                 case .voiceSync: VoiceSyncPane(voice: voiceSync, prefs: prefs, shortcuts: voiceShortcuts)
                 case .speaker: SpeakerPane(speaker: speaker, prefs: prefs, model: model)
                 case .microphone: MicrophonePane(mic: mic, speaker: speaker, prefs: prefs, model: model)

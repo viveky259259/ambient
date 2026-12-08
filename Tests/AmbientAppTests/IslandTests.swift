@@ -14,6 +14,7 @@ private let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 151
         #expect(vm.size(for: .collapsed) == CGSize(width: collapsed, height: 32))
         #expect(vm.size(for: .bloom("x")) == CGSize(width: 400, height: 106))
         #expect(vm.size(for: .speech) == CGSize(width: 360, height: 80))
+        #expect(vm.size(for: .dictation) == CGSize(width: 440, height: 80))
         #expect(vm.size(for: .voice) == CGSize(width: 440, height: 84))
         #expect(vm.size(for: .voiceIncoming) == CGSize(width: collapsed, height: 32))
         #expect(vm.size(for: .permission("p")) == CGSize(width: 440, height: 147))
