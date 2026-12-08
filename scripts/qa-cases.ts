@@ -2,14 +2,17 @@
 //
 //   node scripts/qa-cases.ts select --base origin/main [--format text|markdown|json] [--with-p0]
 //   node scripts/qa-cases.ts select --files a.swift b.swift
+//   node scripts/qa-cases.ts select --base origin/main --engine [shadow|union|rank] --engine-cli PATH
+//        [--engine-budget N] [--engine-log FILE]   also rank cases with the blast-radius engine (qa-engine.ts)
 //   node scripts/qa-cases.ts check
 //
 // The case format is defined in qa/README.md. No dependencies beyond Node.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { combine, DEFAULT_BUDGET, describeEngine, parseEngineMode, runEngine, shadowRecord } from "./qa-engine.ts";
 
 export type Priority = "P0" | "P1" | "P2";
 export type CaseType = "manual" | "automated" | "both";
@@ -305,18 +308,80 @@ function main(argv: string[]): number {
   if (command === "select") {
     let changed: string[];
     const filesAt = rest.indexOf("--files");
+    const base = flag("--base") ?? "origin/main";
+    const head = flag("--head") ?? "HEAD";
     if (filesAt >= 0) changed = rest.slice(filesAt + 1).filter((a) => !a.startsWith("--"));
-    else {
-      const base = flag("--base") ?? "origin/main";
-      const head = flag("--head") ?? "HEAD";
-      changed = git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+    else changed = git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+    const format = flag("--format") ?? "text";
+    const sel = select(cases, changed, rest.includes("--with-p0"));
+    if (!rest.includes("--engine")) {
+      console.log(render(sel, format));
+      return 0;
     }
-    console.log(render(select(cases, changed, rest.includes("--with-p0")), flag("--format") ?? "text"));
-    return 0;
+    if (filesAt >= 0) {
+      console.error("--engine reads the change from git: use --base/--head, not --files");
+      return 2;
+    }
+    return selectWithEngine(cases, sel, { base, head, format, flag });
   }
 
-  console.error("usage: node scripts/qa-cases.ts select [--base REF] [--head REF] [--files F...] [--format text|markdown|json] [--with-p0]\n       node scripts/qa-cases.ts check");
+  console.error("usage: node scripts/qa-cases.ts select [--base REF] [--head REF] [--files F...] [--format text|markdown|json] [--with-p0]\n         [--engine [shadow|union|rank] --engine-cli PATH [--engine-budget N] [--engine-log FILE] [--engine-node PATH]]\n       node scripts/qa-cases.ts check");
   return 2;
+}
+
+interface EngineSelectOptions {
+  base: string;
+  head: string;
+  format: string;
+  flag: (name: string) => string | undefined;
+}
+
+/**
+ * select with the engine beside the glob list. The engine never makes a run fail or pick fewer
+ * cases: when it cannot run, the glob list is printed as before with a warning.
+ */
+function selectWithEngine(cases: QACase[], sel: Selection, options: EngineSelectOptions): number {
+  const { flag } = options;
+  const mode = parseEngineMode(flag("--engine"));
+  const cli = flag("--engine-cli") ?? process.env.OCEAN_BLAST_RADIUS_CLI;
+  const budget = Number(flag("--engine-budget") ?? DEFAULT_BUDGET);
+  const glob = sel.selected.map((s) => s.qaCase.id);
+  if (cli === undefined) {
+    console.error("warning: --engine needs --engine-cli or OCEAN_BLAST_RADIUS_CLI; showing the glob cases only");
+    console.log(render(sel, options.format));
+    return 0;
+  }
+  const mergeBase = git("merge-base", options.base, options.head).trim();
+  const head = git("rev-parse", options.head).trim();
+  let engine;
+  try {
+    engine = runEngine({ cli, repo: ROOT, range: `${mergeBase}..${head}`, cases, timeoutMs: 5 * 60_000, node: flag("--engine-node") });
+  } catch (error) {
+    console.error(`warning: ${(error as Error).message.split("\n")[0]}; showing the glob cases only`);
+    console.log(render(sel, options.format));
+    return 0;
+  }
+  const plan = combine(glob, engine.ranking, mode, budget);
+  const byId = new Map(cases.map((c) => [c.id, c]));
+  const shown: Selection =
+    mode === "shadow"
+      ? sel
+      : {
+          ...sel,
+          selected: plan.run.flatMap((id) => {
+            const c = byId.get(id);
+            return c === undefined ? [] : [sel.selected.find((s) => s.qaCase.id === id) ?? { qaCase: c, files: [], reason: "changed" as const }];
+          }),
+        };
+  const log = flag("--engine-log");
+  if (log !== undefined) {
+    mkdirSync(dirname(log), { recursive: true });
+    const record = shadowRecord({ at: new Date().toISOString(), base: mergeBase, head, glob, ranking: engine.ranking, seconds: engine.seconds });
+    appendFileSync(log, `${JSON.stringify({ mode, budget, ...record })}\n`);
+  }
+  console.log(render(shown, options.format) + describeEngine(engine.ranking, plan, mode, options.format));
+  console.error(`engine: ${engine.seconds} s`);
+  return 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

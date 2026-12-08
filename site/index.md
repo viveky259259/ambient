@@ -145,7 +145,7 @@ Step-by-step guides for each agent's own options:
 
 **Is Ambient a free alternative to Vibe Island or a Dynamic Island app for MacBook?** Yes. It's a free, open-source notch app for coding agents, and it also runs on Macs without a notch, where the island sits at the top of the menu bar. See [Vibe Island alternatives for Mac](https://yaml.cafe/guides/vibe-island-alternatives-mac/).
 
-**Which coding agents does Ambient support?** Claude Code (terminal, editors and the Claude desktop app), Codex (CLI and the Codex app), Gemini CLI, Antigravity, Cursor, and in beta GitHub Copilot CLI and OpenCode. Any other agent or script can drive it with `ambient emit`.
+**Which coding agents does Ambient support?** Claude Code (terminal, editors and the Claude desktop app), Codex (CLI and the Codex app), Gemini CLI, Antigravity, Cursor, OpenCode, and in beta GitHub Copilot CLI. Any other agent or script can drive it with `ambient emit`.
 
 ## More
 
