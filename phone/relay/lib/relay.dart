@@ -26,6 +26,7 @@ export 'src/room.dart'
         maxOfflineQueueLength,
         offlineQueueTtl,
         stateCacheTtl;
+export 'src/web_app.dart' show WebApp;
 
 /// Supplies the current time; replaceable in tests.
 typedef Clock = DateTime Function();

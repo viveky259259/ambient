@@ -61,6 +61,21 @@ else
   rm -f build/ambient-relay
 fi
 
+# Ambient Review for the web (phone/app), which the relay serves at https://<mac>.<tailnet>.ts.net/ambient/ so a phone's
+# camera opens it from the pairing code. Built again only when its sources changed.
+WEB=build/phone-web
+if command -v flutter >/dev/null; then
+  if [[ ! -f $WEB/index.html || -n "$(find phone/app/lib phone/app/web phone/app/pubspec.yaml -newer $WEB/index.html 2>/dev/null)" ]]; then
+    (cd phone/app && flutter build web --release --base-href /ambient/ >/dev/null)
+    # The renderer (canvaskit, 36 MB) comes from Google's CDN, like any Flutter web app's, so it's left out.
+    rm -rf "$WEB" && rsync -a --exclude canvaskit phone/app/build/web/ "$WEB/"
+    touch "$WEB/index.html"
+  fi
+else
+  echo "flutter isn't installed: building without the phone web app" >&2
+  rm -rf "$WEB"
+fi
+
 # Assemble and sign in a staging folder, then swap it in. build/Ambient.app may be running, and its
 # CLI is what agent hooks execute (~/.ambient/bin/ambient); signing code while it executes fails
 # with "Input/output error", so in-use files are never written — they're replaced.
@@ -74,6 +89,7 @@ cp "$BIN/AmbientApp" "$APP/Contents/MacOS/Ambient"
 cp "$BIN/ambient" "$APP/Contents/Helpers/ambient"
 cp build/ambient-speaker "$APP/Contents/Helpers/ambient-speaker"
 [[ -f build/ambient-relay ]] && cp build/ambient-relay "$APP/Contents/Helpers/ambient-relay"
+[[ -f $WEB/index.html ]] && cp -R "$WEB" "$APP/Contents/Resources/phone-web"
 cp -R build/AmbientSpeaker.driver "$APP/Contents/PlugIns/"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"

@@ -104,6 +104,16 @@ public struct PairingOffer: Equatable, Sendable {
         return "ambient-pair:v1?" + query
     }
 
+    /// What the QR code holds: a link that opens the web app at `webApp` and pairs it, with the code after `#` so
+    /// it never reaches the server that hosts the app. Without a web app, the bare code for Ambient Review to scan.
+    public static func link(uri: String, webApp: URL?) -> String {
+        guard let webApp, ["https", "http"].contains(webApp.scheme?.lowercased() ?? ""), webApp.host != nil else {
+            return uri
+        }
+        let base = webApp.absoluteString
+        return String(base[..<(base.firstIndex(of: "#") ?? base.endIndex)]) + "#" + uri
+    }
+
     /// Whether a `hello` proves the device saw this code. One use: the caller drops the offer after a match.
     public func accepts(_ hello: PhoneEnvelope, identity: PhoneIdentity, now: Date = Date()) -> Bool {
         guard now < expires, hello.kind == "hello", hello.to == PhoneEnvelope.mac,

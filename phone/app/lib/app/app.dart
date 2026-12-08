@@ -9,9 +9,12 @@ import 'theme.dart';
 
 /// Top-level application widget wired to a [ReviewLink].
 class AmbientReviewApp extends StatelessWidget {
-  const AmbientReviewApp({super.key, required this.link});
+  const AmbientReviewApp({super.key, required this.link, this.pairCode});
 
   final ReviewLink link;
+
+  /// A pairing code the app was opened with (the Mac's QR code links to the web app with one); paired at once.
+  final String? pairCode;
 
   @override
   Widget build(BuildContext context) {
@@ -19,23 +22,41 @@ class AmbientReviewApp extends StatelessWidget {
       title: 'Ambient Review',
       debugShowCheckedModeBanner: false,
       theme: buildAmbientTheme(),
-      home: _RootShell(link: link),
+      home: _RootShell(link: link, pairCode: pairCode),
     );
   }
 }
 
-class _RootShell extends StatelessWidget {
-  const _RootShell({required this.link});
+class _RootShell extends StatefulWidget {
+  const _RootShell({required this.link, this.pairCode});
 
   final ReviewLink link;
+  final String? pairCode;
+
+  @override
+  State<_RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<_RootShell> {
+  /// Handed to the first pairing screen only, so it pairs once.
+  String? _pairCode;
+
+  @override
+  void initState() {
+    super.initState();
+    _pairCode = widget.pairCode;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final link = widget.link;
     return ListenableBuilder(
       listenable: link,
       builder: (context, _) {
         if (link.status == LinkStatus.unpaired) {
-          return PairScreen(link: link);
+          final code = _pairCode;
+          _pairCode = null;
+          return PairScreen(link: link, initialCode: code);
         }
         return LayoutBuilder(
           builder: (context, constraints) {

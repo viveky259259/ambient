@@ -53,6 +53,15 @@ public struct Tailscale: Sendable {
         }
     }
 
+    /// The web app the relay serves next to itself (https://<mac>.<tailnet>.ts.net/ambient/), for the relay at
+    /// `relay` (wss://…/ambient); nil for any other kind of address.
+    public static func webApp(relay: URL) -> URL? {
+        guard relay.scheme == "wss", let host = relay.host, !host.isEmpty else { return nil }
+        var path = relay.path
+        if !path.hasSuffix("/") { path += "/" }
+        return URL(string: "https://\(host)\(path)")
+    }
+
     /// Mounts the relay on the tailnet's HTTPS port, next to whatever else the user serves there.
     public static func serveArguments(port: Int) -> [String] {
         ["serve", "--bg", "--https=443", "--set-path=\(path)", "http://127.0.0.1:\(port)"]

@@ -91,6 +91,10 @@ void main() {
       find.text('Prune finished tasks after three days'),
       200,
     );
+    await tester.ensureVisible(
+      find.text('Prune finished tasks after three days'),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Prune finished tasks after three days'));
     await tester.pumpAndSettle();
 
@@ -100,6 +104,8 @@ void main() {
     await tester.tap(find.text('Mark reviewed'));
     await tester.pumpAndSettle();
 
+    // The queue keeps its scroll position; go back to the top.
+    await tester.scrollUntilVisible(find.text('Your agents'), -200);
     expect(find.text('Your agents'), findsOneWidget);
     expect(find.text('Prune finished tasks after three days'), findsNothing);
   });

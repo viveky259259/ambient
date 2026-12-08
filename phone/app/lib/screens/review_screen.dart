@@ -8,6 +8,7 @@ import '../app/theme.dart';
 import '../link/review_link.dart';
 import '../protocol/models.dart';
 import '../widgets/agent_dot.dart';
+import '../widgets/compose_sheet.dart';
 import '../widgets/diff_view.dart';
 import '../widgets/notch_pill.dart';
 import '../widgets/relative_time.dart';
@@ -583,7 +584,7 @@ class ReviewActionBar extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Send back resumes this ${agentName(review.agent)} session on ${review.machine} with your note.',
+              'Send back types your note into this ${agentName(review.agent)} chat on ${review.machine}.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 12,
@@ -675,206 +676,21 @@ class ReviewActionBar extends StatelessWidget {
   }
 }
 
-/// Opens the Send back modal sheet and returns true if the note was sent.
+/// Opens the Send back sheet and returns true if the note was sent.
 Future<bool> showSendBackSheet({
   required BuildContext context,
   required ReviewLink link,
   required Review review,
-}) async {
-  final result = await showModalBottomSheet<bool>(
+}) {
+  final agent = agentName(review.agent);
+  return showComposeSheet(
     context: context,
-    backgroundColor: AmbientColors.ground,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (_) => _SendBackSheet(link: link, review: review),
+    title: 'Send back',
+    subtitle: 'Types your note into $agent on ${review.machine}.',
+    fieldLabel: 'Note for $agent',
+    hint: 'Tell the agent what to fix…',
+    initialText: initialSendBackNote(review),
+    failure: 'Could not send back to Mac.',
+    send: (text) => link.sendBack(review, text),
   );
-  return result == true;
-}
-
-class _SendBackSheet extends StatefulWidget {
-  const _SendBackSheet({required this.link, required this.review});
-
-  final ReviewLink link;
-  final Review review;
-
-  @override
-  State<_SendBackSheet> createState() => _SendBackSheetState();
-}
-
-class _SendBackSheetState extends State<_SendBackSheet> {
-  late final TextEditingController _controller;
-  ValueListenable<Outcome>? _pending;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(
-      text: initialSendBackNote(widget.review),
-    );
-    _controller.addListener(_onTextChanged);
-  }
-
-  @override
-  void dispose() {
-    _pending?.removeListener(_onOutcomeChanged);
-    _controller.removeListener(_onTextChanged);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onTextChanged() {
-    setState(() {});
-  }
-
-  void _send() {
-    final text = _controller.text.trim();
-    if (text.isEmpty || _pending != null) return;
-    final outcome = widget.link.sendBack(widget.review, text);
-    setState(() {
-      _pending = outcome;
-      _error = null;
-    });
-    if (!outcome.value.isPending) {
-      _handleOutcome(outcome.value);
-      return;
-    }
-    outcome.addListener(_onOutcomeChanged);
-  }
-
-  void _onOutcomeChanged() {
-    final outcome = _pending?.value;
-    if (outcome == null || outcome.isPending) return;
-    _handleOutcome(outcome);
-  }
-
-  void _handleOutcome(Outcome outcome) {
-    _pending?.removeListener(_onOutcomeChanged);
-    _pending = null;
-    if (!mounted) return;
-    if (outcome.ok == false) {
-      setState(() {
-        _error = outcome.message ?? 'Could not send back to Mac.';
-      });
-      return;
-    }
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final canSend = _controller.text.trim().isNotEmpty && _pending == null;
-
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          AmbientMetrics.phonePadding,
-          20,
-          AmbientMetrics.phonePadding,
-          20 + bottomInset,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Send back', style: AmbientType.promptHeadline()),
-            const SizedBox(height: 6),
-            Text(
-              'Resumes ${agentName(widget.review.agent)} on ${widget.review.machine}.',
-              style: AmbientType.meta(),
-            ),
-            const SizedBox(height: 14),
-            Semantics(
-              textField: true,
-              label: 'Note for ${agentName(widget.review.agent)}',
-              child: TextField(
-                controller: _controller,
-                enabled: _pending == null,
-                autofocus: true,
-                maxLines: 5,
-                minLines: 3,
-                maxLength: 2000,
-                style: AmbientType.body(),
-                decoration: InputDecoration(
-                  hintText: 'Tell the agent what to fix…',
-                  hintStyle: AmbientType.body(color: AmbientColors.inkMuted),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AmbientMetrics.radiusButton,
-                    ),
-                    borderSide: const BorderSide(color: AmbientColors.rule),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AmbientMetrics.radiusButton,
-                    ),
-                    borderSide: const BorderSide(color: AmbientColors.rule),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AmbientMetrics.radiusButton,
-                    ),
-                    borderSide: const BorderSide(color: AmbientColors.ink),
-                  ),
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: AmbientType.meta(color: AmbientColors.error),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Semantics(
-              button: true,
-              label: 'Send note',
-              child: SizedBox(
-                height: 50,
-                child: FilledButton(
-                  onPressed: canSend ? _send : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AmbientColors.ink,
-                    disabledBackgroundColor: AmbientColors.rule,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AmbientMetrics.radiusButton,
-                      ),
-                    ),
-                  ),
-                  child: _pending != null
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
-                            ),
-                          ),
-                        )
-                      : Text(
-                          'Send',
-                          style: GoogleFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: canSend
-                                ? Colors.white
-                                : AmbientColors.inkMuted,
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

@@ -101,4 +101,27 @@ void main() {
 
     expect(find.text('Your agents'), findsOneWidget);
   });
+
+  testWidgets('a code in the address pairs at once, and only once', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final link = _PairingTestLink(pairError: 'This code expired.');
+    await tester.pumpWidget(
+      AmbientReviewApp(link: link, pairCode: 'ambient-pair:v1?from=qr'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(link.lastSubmitted, 'ambient-pair:v1?from=qr');
+    expect(find.text('This code expired.'), findsOneWidget);
+    expect(find.text('Pair with Mac'), findsOneWidget);
+
+    link.lastSubmitted = null;
+    link.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(link.lastSubmitted, isNull);
+  });
 }

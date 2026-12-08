@@ -26,6 +26,9 @@ const _requestTimeoutMessage = "Your Mac didn't answer.";
 
 const _pairTimeout = Duration(seconds: 20);
 const _requestTimeout = Duration(seconds: 15);
+
+/// Typing into a chat brings it to the front in its app first, which can take a while.
+const _deliveryTimeout = Duration(seconds: 30);
 const _livenessTimeout = Duration(seconds: 90);
 const _backoffSeconds = [1, 2, 4, 8, 16, 30];
 
@@ -500,8 +503,26 @@ class RelayLink extends ReviewLink {
       _rebuildVisibleState();
       if (!_disposed) notifyListeners();
     }
-    return _sendRequest(Requests.sendBack(review.id, text));
+    return _sendRequest(
+      Requests.sendBack(review.id, text),
+      timeout: _deliveryTimeout,
+    );
   }
+
+  @override
+  ValueListenable<Outcome> message(AgentSession session, String text) =>
+      _sendRequest(
+        Requests.message(session.id, text),
+        timeout: _deliveryTimeout,
+      );
+
+  @override
+  ValueListenable<Outcome> screenshot(AgentSession session) =>
+      _sendRequest(Requests.screenshot(session.id), timeout: _deliveryTimeout);
+
+  @override
+  ValueListenable<Outcome> chat(AgentSession session) =>
+      _sendRequest(Requests.chat(session.id));
 
   @override
   void refresh() {
@@ -532,7 +553,10 @@ class RelayLink extends ReviewLink {
     super.dispose();
   }
 
-  ValueListenable<Outcome> _sendRequest(Map<String, Object?> payload) {
+  ValueListenable<Outcome> _sendRequest(
+    Map<String, Object?> payload, {
+    Duration timeout = _requestTimeout,
+  }) {
     final outcome = ValueNotifier<Outcome>(const Outcome.pending());
     if (_disposed ||
         _channel == null ||
@@ -543,7 +567,7 @@ class RelayLink extends ReviewLink {
     }
 
     final requestId = payload['id'] as String;
-    final timer = _createTimer(_requestTimeout, () {
+    final timer = _createTimer(timeout, () {
       _failPendingById(requestId);
     });
     _pending[requestId] = _PendingRequest(outcome, timer);
@@ -817,7 +841,12 @@ class RelayLink extends ReviewLink {
     pending.timer.cancel();
     if (pending.outcome.value.isPending) {
       pending.outcome.value = result.ok
-          ? Outcome.done(result.message)
+          ? Outcome.done(
+              result.message,
+              result.image,
+              result.text,
+              result.lines,
+            )
           : Outcome.failed(result.message);
     }
   }

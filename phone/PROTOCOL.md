@@ -75,7 +75,7 @@ JSON, UTF-8. Every payload has `type` and `id` (a UUID the sender makes).
 
 ### Mac → device
 
-`state`, sealed into a `state` envelope, sent on connect, on every change (at most twice a second), and every 30 s:
+`state`, sealed into a `state` envelope, sent on connect, on every change (at most every 2 s, and only when it changed), and every 30 s. It stays under 80 KB: long file lists keep their biggest changes, and diffs share what is left:
 
 ```json
 {
@@ -84,7 +84,8 @@ JSON, UTF-8. Every payload has `type` and `id` (a UUID the sender makes).
   "mood": "waiting",
   "sessions": [
     {"id": "claude:abc", "agent": "claude", "project": "ambient", "title": "Prune finished tasks",
-     "machine": "Studio", "state": "working", "since": "2026-11-24T09:30:00Z"}
+     "machine": "Studio", "state": "working", "since": "2026-11-24T09:30:00Z",
+     "canMessage": true}
   ],
   "asks": [
     {"id": "…", "sessionId": "claude:abc", "agent": "claude", "project": "ambient", "machine": "Studio",
@@ -99,7 +100,7 @@ JSON, UTF-8. Every payload has `type` and `id` (a UUID the sender makes).
      "files": [{"path": "Sources/AmbientCore/VoiceSync/VoiceWire.swift", "added": 38, "removed": 5}],
      "checks": {"state": "fail", "passed": 212, "failed": 2, "failing": ["VoiceSyncTests.clipboardRoundTrip"]},
      "risks": ["Migration", "New dependency"],
-     "diff": "diff --git a/… (unified, at most 256 KB, cut at a file boundary)",
+     "diff": "diff --git a/… (unified, at most 256 KB, cut at a file boundary; a state's diffs share 512 KB)",
      "diffCut": false,
      "canSendBack": true}
   ]
@@ -121,8 +122,23 @@ JSON, UTF-8. Every payload has `type` and `id` (a UUID the sender makes).
 | --- | --- | --- |
 | `answer` | `ask`, `answer`: `allow` or `deny` | Settles the prompt as if clicked on the island. Late answers get `ok: false` |
 | `reviewed` | `review` | Drops it from `reviews` |
-| `sendBack` | `review`, `text` (at most 2,000 characters) | Resumes that agent session with `text` as the next prompt, where the agent supports it (`canSendBack`), and marks the review done |
+| `message` | `session` (a session's `id`), `text` (at most 2,000 characters) | Types `text` into that chat on the Mac and presses Return, where it can (`canMessage`); `ok: false` with the reason otherwise |
+| `sendBack` | `review`, `text` (at most 2,000 characters) | Types `text` into the review's chat, as `message` does (`canSendBack`), and marks the review done |
+| `chat` | `session` | Answers with `lines`: the chat's latest messages, oldest first, read from the end of its agent's transcript (Claude Code and Codex). `ok: false` for other agents |
+| `screenshot` | `session` | Brings the chat to the front and answers with `image` (a JPEG of its window, base64, at most 450 KB) or, for a tmux pane, `text`. Needs Screen Recording; refuses when someone used the Mac in the last 3 s |
 | `refresh` | none | Sends `state` now |
+
+A `chat` line is `{"role":"user"|"agent"|"tool","text":"…","at":<ms since 1970, optional>}`. Only what the person
+typed and what the agent answered or ran are sent: notes the agent's app wrote for itself (meta lines, side chains,
+text wrapped in a tag such as `<system-reminder>`) and thinking are left out. A line carries at most 6,000
+characters, and the oldest lines are dropped until all of them take at most 300 KB as JSON, so a result still fits
+one relay frame after sealing.
+
+How the Mac types a message: into the chat's tmux pane when it has one; otherwise it brings the chat to the front
+(the same way the island opens it), checks that the chat's app is in front, pastes and presses Return, then puts the
+clipboard back. It refuses rather than guess: when the agent isn't the foreground process of its terminal (so a
+message never lands in a shell), when the app didn't come to the front, or when someone used the Mac in the last 3 s.
+`canMessage` is true for local chats with a way back to them, and, outside tmux, needs Accessibility for Ambient.
 
 Ambient never answers a prompt by itself. A prompt nobody answers in time goes back to the agent, as it does
 from the island.

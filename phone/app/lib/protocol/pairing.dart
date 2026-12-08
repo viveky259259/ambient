@@ -12,9 +12,15 @@ class PairingLink {
     required this.name,
   });
 
-  /// Reads `ambient-pair:v1?relay=…&room=…&mac=…&token=…&name=…`; null if it isn't one.
+  /// Reads `ambient-pair:v1?relay=…&room=…&mac=…&token=…&name=…`, alone or after the `#` of a link to the web
+  /// app (what the QR code holds when the Mac knows where the web app is); null if it isn't one.
   static PairingLink? parse(String text) {
-    final trimmed = text.trim();
+    var trimmed = text.trim();
+    final hash = trimmed.indexOf('#');
+    if (hash >= 0 &&
+        (trimmed.startsWith('https://') || trimmed.startsWith('http://'))) {
+      trimmed = trimmed.substring(hash + 1);
+    }
     const prefix = 'ambient-pair:v1?';
     if (!trimmed.startsWith(prefix)) return null;
     final Map<String, String> query;

@@ -9,6 +9,7 @@ struct PhonePane: View {
     @ObservedObject var relayHost: RelayHost
     @ObservedObject var prefs: Preferences
     @State private var relay = ""
+    @State private var webApp = ""
     @State private var now = Date()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -48,7 +49,16 @@ struct PhonePane: View {
             }
 
             SettingsSection(header: "Pair a device",
-                            footer: "Open Ambient Review on your phone and scan the code, or paste the text in the web app. A code works once, for ten minutes.") {
+                            footer: link.webApp == nil
+                                ? "Open Ambient Review on your phone and scan the code, or paste the text in the web app. A code works once, for ten minutes."
+                                : "Scan the code with your phone's camera: it opens the web app and pairs it. A code works once, for ten minutes.") {
+                SettingsRow(title: "Web app", subtitle: webAppHint, subtitleStatus: webAppValid ? .neutral : .warning) {
+                    TextField(relayHost.webApp?.absoluteString ?? "https://example.com/review/", text: $webApp)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 260)
+                        .onSubmit { prefs.phoneWebApp = webApp.trimmingCharacters(in: .whitespaces) }
+                }
+                SettingsDivider()
                 if let text = link.pairingText(), let offer = link.offer {
                     HStack(alignment: .top, spacing: Theme.Space.md) {
                         QRCode(text: text)
@@ -100,6 +110,30 @@ struct PhonePane: View {
                         .disabled(ReviewSummarizer.find() == nil)
                 }
                 SettingsDivider()
+                SettingsRow(title: "Type messages into chats",
+                            subtitle: canType
+                                ? "Messages from the phone are pasted into the chat you pick, then sent."
+                                : "Needs Accessibility for Ambient. Until then only chats in tmux can take a message.",
+                            subtitleStatus: canType ? .neutral : .warning) {
+                    if canType {
+                        StatusBadge("On", .success)
+                    } else {
+                        Button("Allow…") { SelectionReader.askForAccess() }
+                    }
+                }
+                SettingsDivider()
+                SettingsRow(title: "Show chats on the phone",
+                            subtitle: canSee
+                                ? "The phone can ask for a screenshot of a chat's window."
+                                : "Needs Screen Recording for Ambient. Until then only chats in tmux can be shown.",
+                            subtitleStatus: canSee ? .neutral : .warning) {
+                    if canSee {
+                        StatusBadge("On", .success)
+                    } else {
+                        Button("Allow…") { WindowShot.askForAccess() }
+                    }
+                }
+                SettingsDivider()
                 SettingsRow(title: "Answer prompts from the phone",
                             subtitle: prefs.answerPermissions
                                 ? "Claude Code and Codex prompts wait up to a minute for your answer."
@@ -108,8 +142,35 @@ struct PhonePane: View {
                 }
             }
         }
-        .onAppear { relay = prefs.phoneCustomRelay }
+        .onAppear {
+            relay = prefs.phoneCustomRelay
+            webApp = prefs.phoneWebApp
+        }
         .onReceive(tick) { now = $0 }
+    }
+
+    private var webAppValid: Bool {
+        prefs.phoneWebApp.isEmpty || PairingOffer.link(uri: "", webApp: URL(string: prefs.phoneWebApp)) != ""
+    }
+
+    private var webAppHint: String {
+        if !webAppValid { return "Use an https:// address." }
+        if !prefs.phoneWebApp.isEmpty { return "The QR code opens it." }
+        if link.usesTailscale, RelayHost.webRoot != nil {
+            return "This Mac serves it while a device is paired. Enter an address to use your own."
+        }
+        return "Optional: where you host Ambient Review for the web."
+    }
+
+    /// Read again every second (through `now`), so the row turns on as soon as Accessibility is allowed.
+    private var canType: Bool {
+        _ = now
+        return SelectionReader.isTrusted
+    }
+
+    private var canSee: Bool {
+        _ = now
+        return WindowShot.allowed
     }
 
     private var statusText: String {

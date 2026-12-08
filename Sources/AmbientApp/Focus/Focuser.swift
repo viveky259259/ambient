@@ -19,9 +19,13 @@ final class Focuser {
     private let queue = DispatchQueue(label: "ambient.focus", qos: .userInitiated)
     private let log = Logger(subsystem: "com.viveky259259.Ambient", category: "focus")
 
-    func focus(_ session: Session) {
+    /// `landed`, on the main queue, gets the route that brought the session forward, or nil when none did.
+    func focus(_ session: Session, landed: ((FocusRoute?) -> Void)? = nil) {
         // Remote sessions never run focus routes: no AppleScript, tmux, tty or deep link.
-        guard session.origin == nil else { return }
+        guard session.origin == nil else {
+            landed?(nil)
+            return
+        }
         var session = session
         // Some agents (Codex's app) don't pass __CFBundleIdentifier down; find the app from the process chain.
         if session.host != nil, session.host?.bundleId == nil,
@@ -41,13 +45,19 @@ final class Focuser {
                 let outcome = run(route, host: host)
                 log.debug("focus \(session.id, privacy: .public): \(String(describing: route), privacy: .public) → \(String(describing: outcome), privacy: .public)")
                 switch outcome {
-                case .done: return
+                case .done:
+                    DispatchQueue.main.async { landed?(route) }
+                    return
                 case .focused:
-                    DispatchQueue.main.async { HostActivator.activate(host) }
+                    DispatchQueue.main.async {
+                        _ = HostActivator.activate(host)
+                        landed?(route)
+                    }
                     return
                 case .prepared, .failed: continue
                 }
             }
+            DispatchQueue.main.async { landed?(nil) }
         }
     }
 

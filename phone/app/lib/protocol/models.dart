@@ -1,5 +1,7 @@
 // The payloads of phone/PROTOCOL.md, as the app reads and writes them.
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 enum Mood { idle, working, waiting, done, error }
 
@@ -54,6 +56,7 @@ class AgentSession {
     required this.machine,
     required this.state,
     this.since,
+    this.canMessage = false,
   });
 
   factory AgentSession.fromJson(Map<String, Object?> json) => AgentSession(
@@ -64,6 +67,7 @@ class AgentSession {
     machine: _string(json['machine']),
     state: moodFrom(json['state']),
     since: _date(json['since']),
+    canMessage: json['canMessage'] == true,
   );
 
   final String id;
@@ -73,6 +77,9 @@ class AgentSession {
   final String machine;
   final Mood state;
   final DateTime? since;
+
+  /// Whether the Mac can type a message into this chat.
+  final bool canMessage;
 }
 
 /// A permission prompt or question waiting for the user.
@@ -291,6 +298,13 @@ class Requests {
     'review': review,
   };
 
+  static Map<String, Object?> message(String session, String text) => {
+    'type': 'message',
+    'id': newId(),
+    'session': session,
+    'text': text.length > 2000 ? text.substring(0, 2000) : text,
+  };
+
   static Map<String, Object?> sendBack(String review, String text) => {
     'type': 'sendBack',
     'id': newId(),
@@ -298,20 +312,86 @@ class Requests {
     'text': text.length > 2000 ? text.substring(0, 2000) : text,
   };
 
+  static Map<String, Object?> screenshot(String session) => {
+    'type': 'screenshot',
+    'id': newId(),
+    'session': session,
+  };
+
+  static Map<String, Object?> chat(String session) => {
+    'type': 'chat',
+    'id': newId(),
+    'session': session,
+  };
+
   static Map<String, Object?> refresh() => {'type': 'refresh', 'id': newId()};
 }
 
+/// One line of a chat: something the user said, the agent's answer, or a tool it ran.
+class ChatLine {
+  const ChatLine(this.role, this.text, [this.at]);
+
+  factory ChatLine.fromJson(Map<String, Object?> json) => ChatLine(
+    switch (json['role']) {
+      'user' => ChatRole.user,
+      'tool' => ChatRole.tool,
+      _ => ChatRole.agent,
+    },
+    _string(json['text']),
+    json['at'] is num
+        ? DateTime.fromMillisecondsSinceEpoch((json['at'] as num).toInt())
+        : null,
+  );
+
+  final ChatRole role;
+  final String text;
+  final DateTime? at;
+}
+
+enum ChatRole { user, agent, tool }
+
 /// The Mac's answer to a request.
 class RequestResult {
-  const RequestResult(this.re, this.ok, this.message);
+  const RequestResult(
+    this.re,
+    this.ok,
+    this.message, {
+    this.image,
+    this.text,
+    this.lines,
+  });
 
   factory RequestResult.fromJson(Map<String, Object?> json) => RequestResult(
     _string(json['re']),
     json['ok'] == true,
     json['message'] as String?,
+    image: _bytes(json['image']),
+    text: json['text'] as String?,
+    lines: json['lines'] is List
+        ? [
+            for (final line in json['lines'] as List)
+              if (line is Map) ChatLine.fromJson(line.cast<String, Object?>()),
+          ]
+        : null,
   );
 
   final String re;
   final bool ok;
   final String? message;
+
+  /// A screenshot's picture of the chat (JPEG), or for a terminal chat its text.
+  final Uint8List? image;
+  final String? text;
+
+  /// A chat's latest messages, oldest first.
+  final List<ChatLine>? lines;
+
+  static Uint8List? _bytes(Object? value) {
+    if (value is! String || value.isEmpty) return null;
+    try {
+      return base64Decode(value);
+    } on FormatException {
+      return null;
+    }
+  }
 }

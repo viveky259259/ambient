@@ -20,12 +20,29 @@ enum LinkStatus {
 
 /// What became of a request: still waiting, done, or refused with a reason to show.
 class Outcome {
-  const Outcome.pending() : ok = null, message = null;
-  const Outcome.done([this.message]) : ok = true;
-  const Outcome.failed(this.message) : ok = false;
+  const Outcome.pending()
+    : ok = null,
+      message = null,
+      image = null,
+      text = null,
+      lines = null;
+  const Outcome.done([this.message, this.image, this.text, this.lines])
+    : ok = true;
+  const Outcome.failed(this.message)
+    : ok = false,
+      image = null,
+      text = null,
+      lines = null;
 
   final bool? ok;
   final String? message;
+
+  /// What a screenshot brought back: a picture of the chat, or its terminal text.
+  final Uint8List? image;
+  final String? text;
+
+  /// What a chat request brought back: its latest messages, oldest first.
+  final List<ChatLine>? lines;
 
   bool get isPending => ok == null;
 }
@@ -52,6 +69,19 @@ abstract class ReviewLink extends ChangeNotifier {
   ValueListenable<Outcome> answer(Ask ask, {required bool allow});
   ValueListenable<Outcome> markReviewed(Review review);
   ValueListenable<Outcome> sendBack(Review review, String text);
+
+  /// Types [text] into [session]'s chat on the Mac, as if the user had.
+  ValueListenable<Outcome> message(AgentSession session, String text) =>
+      ValueNotifier(const Outcome.failed("This Mac can't take messages yet."));
+
+  /// Asks the Mac for a look at [session]'s chat: a picture of its window, or its terminal text.
+  ValueListenable<Outcome> screenshot(AgentSession session) =>
+      ValueNotifier(const Outcome.failed("This Mac can't show chats yet."));
+
+  /// Asks the Mac for [session]'s latest messages, read from its agent's transcript.
+  ValueListenable<Outcome> chat(AgentSession session) => ValueNotifier(
+    const Outcome.failed("This Mac can't show chat messages yet."),
+  );
 
   void refresh();
 }

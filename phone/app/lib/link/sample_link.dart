@@ -37,6 +37,16 @@ MacState sampleState(DateTime now) {
         machine: 'Studio',
         state: Mood.waiting,
         since: now.subtract(const Duration(minutes: 4)),
+        canMessage: true,
+      ),
+      AgentSession(
+        id: 'codex:2',
+        agent: 'codex',
+        project: 'yaml-cafe',
+        title: 'Tighten the pricing copy',
+        machine: 'Studio',
+        state: Mood.working,
+        since: now.subtract(const Duration(minutes: 9)),
       ),
     ],
     asks: [
@@ -207,6 +217,44 @@ class SampleLink extends ReviewLink {
   @override
   ValueListenable<Outcome> sendBack(Review review, String text) =>
       markReviewed(review);
+
+  @override
+  ValueListenable<Outcome> message(AgentSession session, String text) =>
+      session.canMessage
+      ? ValueNotifier(const Outcome.done())
+      : ValueNotifier(
+          const Outcome.failed("Ambient can't type into this chat."),
+        );
+
+  @override
+  ValueListenable<Outcome> screenshot(AgentSession session) =>
+      session.canMessage
+      ? ValueNotifier(
+          Outcome.done(
+            null,
+            null,
+            '> Fixed the flaky test in checkout.spec.ts\n'
+            '  Ran the suite: 142 passed.\n\n'
+            '> _',
+          ),
+        )
+      : ValueNotifier(const Outcome.failed("Ambient can't show this chat."));
+
+  @override
+  ValueListenable<Outcome> chat(AgentSession session) => ValueNotifier(
+    const Outcome.done(null, null, null, [
+      ChatLine(
+        ChatRole.user,
+        'The checkout test is flaky again. Can you fix it?',
+      ),
+      ChatLine(ChatRole.tool, 'Bash: Run the checkout tests'),
+      ChatLine(
+        ChatRole.agent,
+        'Fixed the flaky test in checkout.spec.ts: it waited on a timer '
+        'instead of the network call. Ran the suite: 142 passed.',
+      ),
+    ]),
+  );
 
   @override
   void refresh() => notifyListeners();

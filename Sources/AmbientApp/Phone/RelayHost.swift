@@ -5,7 +5,8 @@ import os
 
 /// Runs the phone relay (phone/relay, a Dart helper in Contents/Helpers) on 127.0.0.1 and publishes it on the
 /// user's tailnet with `tailscale serve`, so their phone reaches this Mac at https://<mac>.<tailnet>.ts.net/ambient
-/// and nobody else can. The relay exits with Ambient: it stops when its standard input, held here, closes.
+/// and nobody else can. It serves the Ambient Review web app at the same address, so a phone's camera opens the app
+/// straight from the pairing code. It runs while a device is paired or a code is showing. The relay exits with Ambient: it stops when its standard input, held here, closes.
 final class RelayHost: ObservableObject {
     enum State: Equatable {
         case off
@@ -35,6 +36,24 @@ final class RelayHost: ObservableObject {
         }
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ambient-relay")
         return FileManager.default.isExecutableFile(atPath: helper.path) ? helper : nil
+    }
+
+    /// The web app (a `flutter build web` of phone/app) bundled in Resources, or `AMBIENT_PHONE_WEB` for a
+    /// development build without one.
+    static var webRoot: URL? {
+        let folder: URL
+        if let path = ProcessInfo.processInfo.environment["AMBIENT_PHONE_WEB"], !path.isEmpty {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
+        } else {
+            folder = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/phone-web", isDirectory: true)
+        }
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("index.html").path) ? folder : nil
+    }
+
+    /// The web app's address, when the relay is running and serves it.
+    var webApp: URL? {
+        guard Self.webRoot != nil, let url else { return nil }
+        return Tailscale.webApp(relay: url)
     }
 
     var url: URL? {
@@ -152,6 +171,7 @@ final class RelayHost: ObservableObject {
         environment["HOST"] = "127.0.0.1"
         environment["PORT"] = String(port)
         environment["RELAY_EXIT_ON_EOF"] = "1"
+        environment["WEB_ROOT"] = Self.webRoot?.path ?? ""
         process.environment = environment
         let input = Pipe()
         let output = Pipe()

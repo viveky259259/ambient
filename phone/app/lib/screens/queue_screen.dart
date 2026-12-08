@@ -7,9 +7,11 @@ import '../link/review_link.dart';
 import '../protocol/models.dart';
 import '../widgets/agent_dot.dart';
 import '../widgets/ask_row.dart';
+import '../widgets/chat_row.dart';
 import '../widgets/notch_pill.dart';
 import '../widgets/prompt_card.dart';
 import '../widgets/review_row.dart';
+import 'chat_screen.dart';
 import 'review_screen.dart';
 
 /// Full-screen phone queue (artboard 01 Queue).
@@ -96,6 +98,10 @@ class QueueContent extends StatelessWidget {
     );
   }
 
+  /// Opens the chat as it is on the Mac, with a box at the bottom to message it.
+  Future<void> _openChat(BuildContext context, AgentSession session) =>
+      showChat(context, link, session);
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -104,6 +110,7 @@ class QueueContent extends StatelessWidget {
         final state = link.state;
         final asks = state.asks;
         final reviews = state.reviews;
+        final chats = state.sessions;
         final macs = machineNames(state, fallbackMac: link.macName);
         final horizontal = embedded ? 20.0 : AmbientMetrics.phonePadding;
 
@@ -126,15 +133,21 @@ class QueueContent extends StatelessWidget {
                 ),
               ],
             ],
-            if (asks.isEmpty && reviews.isEmpty)
+            if (asks.isEmpty && reviews.isEmpty) ...[
               Padding(
                 padding: EdgeInsets.fromLTRB(horizontal, 40, horizontal, 24),
                 child: Text(
                   'Nothing needs you.',
                   style: AmbientType.body(color: AmbientColors.inkMuted),
                 ),
-              )
-            else ...[
+              ),
+              if (chats.isNotEmpty)
+                _ChatsSection(
+                  chats: chats,
+                  horizontal: horizontal,
+                  onOpen: (session) => _openChat(context, session),
+                ),
+            ] else ...[
               if (asks.isNotEmpty) ...[
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -172,6 +185,12 @@ class QueueContent extends StatelessWidget {
                     ),
                   ),
               ],
+              if (chats.isNotEmpty)
+                _ChatsSection(
+                  chats: chats,
+                  horizontal: horizontal,
+                  onOpen: (session) => _openChat(context, session),
+                ),
               if (reviews.isNotEmpty) ...[
                 Padding(
                   padding: EdgeInsets.fromLTRB(
@@ -205,6 +224,80 @@ class QueueContent extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The Mac's chats, most recently active first: a few, and the rest on request.
+class _ChatsSection extends StatefulWidget {
+  const _ChatsSection({
+    required this.chats,
+    required this.horizontal,
+    required this.onOpen,
+  });
+
+  final List<AgentSession> chats;
+  final double horizontal;
+  final ValueChanged<AgentSession> onOpen;
+
+  @override
+  State<_ChatsSection> createState() => _ChatsSectionState();
+}
+
+class _ChatsSectionState extends State<_ChatsSection> {
+  static const _shown = 5;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    final chats = [...widget.chats]
+      ..sort((a, b) => (b.since ?? epoch).compareTo(a.since ?? epoch));
+    final visible = _all ? chats : chats.take(_shown).toList();
+    final horizontal = widget.horizontal;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            AmbientMetrics.sectionTopGap,
+            horizontal,
+            8,
+          ),
+          child: const _SectionHeader(
+            dotColor: AmbientColors.inkMuted,
+            label: 'CHATS',
+            trailing: 'Tap to open',
+          ),
+        ),
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: horizontal),
+              child: const Divider(height: 1),
+            ),
+          ChatRow(
+            session: visible[i],
+            horizontalPadding: horizontal,
+            onTap: () => widget.onOpen(visible[i]),
+          ),
+        ],
+        if (chats.length > _shown)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontal - 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _all = !_all),
+                child: Text(
+                  _all ? 'Show fewer' : 'Show all ${chats.length} chats',
+                  style: AmbientType.meta(color: AmbientColors.ink),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

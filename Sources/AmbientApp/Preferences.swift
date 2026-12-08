@@ -74,6 +74,8 @@ final class Preferences: ObservableObject {
     @Published var phoneConnection: String { didSet { defaults.set(phoneConnection, forKey: "phoneConnection") } }
     /// The relay address for the custom connection.
     @Published var phoneCustomRelay: String { didSet { defaults.set(phoneCustomRelay, forKey: "phoneCustomRelay") } }
+    /// Where the Ambient Review web app is hosted. When set, the pairing QR code opens it and pairs it in one step.
+    @Published var phoneWebApp: String { didSet { defaults.set(phoneWebApp, forKey: "phoneWebApp") } }
     private let paths: AmbientPaths
 
     // MARK: - Task board local LLM (local-agent MCP)
@@ -175,6 +177,7 @@ final class Preferences: ObservableObject {
         phoneSummaries = defaults.bool(forKey: "phoneSummaries")
         phoneConnection = defaults.string(forKey: "phoneConnection") ?? "tailscale"
         phoneCustomRelay = defaults.string(forKey: "phoneCustomRelay") ?? ""
+        phoneWebApp = defaults.string(forKey: "phoneWebApp") ?? ""
         islandShowsWorking = defaults.bool(forKey: "islandShowsWorking")
         notificationsEnabled = defaults.bool(forKey: "notificationsEnabled")
         soundsEnabled = defaults.bool(forKey: "soundsEnabled")

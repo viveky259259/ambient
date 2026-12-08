@@ -11,9 +11,17 @@ import '../widgets/agent_dot.dart';
 
 /// Pairing screen shown while the link is [LinkStatus.unpaired].
 class PairScreen extends StatefulWidget {
-  const PairScreen({super.key, required this.link, this.forcePasteMode});
+  const PairScreen({
+    super.key,
+    required this.link,
+    this.forcePasteMode,
+    this.initialCode,
+  });
 
   final ReviewLink link;
+
+  /// A code to fill in and pair with right away, from the link the app was opened with.
+  final String? initialCode;
 
   /// Overrides platform detection in tests or previews.
   final bool? forcePasteMode;
@@ -39,6 +47,18 @@ class _PairScreenState extends State<PairScreen> {
       return widget.forcePasteMode!;
     }
     return !_supportsScanner || _showPasteField;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final code = widget.initialCode;
+    if (code == null) return;
+    _controller.text = code;
+    _showPasteField = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _submitCode(code);
+    });
   }
 
   @override

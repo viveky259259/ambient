@@ -51,6 +51,13 @@ adds only its own `/ambient` mount to `tailscale serve`, next to whatever you se
 forget your last device. Prompts reach the phone only when Answer prompts is on (Appearance › Notch), and only from
 Claude Code and Codex, whose hooks can take an answer.
 
+To pair a phone with just its camera: the relay also serves the web app, built into Ambient.app, at
+`https://<mac>.<tailnet>.ts.net/ambient/`, so it's up whenever the relay is (a device is paired, or a code is
+showing). The QR code holds `https://…/ambient/#ambient-pair:v1?…`: the camera opens the web app, which reads the code
+after `#`, takes it out of the address bar and pairs. The part after `#` never reaches the server. To use a copy you
+host yourself (`flutter build web --base-href /review/`, then any static host over HTTPS), type its address in
+Settings › Agents › Phone › **Web app**. The Ambient Review app also reads these links.
+
 ## Or a relay you run
 
 Settings › Agents › Phone › Reach this Mac through › **A relay you run**, and give its `wss://` address.

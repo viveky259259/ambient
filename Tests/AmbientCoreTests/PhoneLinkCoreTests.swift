@@ -62,6 +62,76 @@ final class PhoneLinkCoreTests: XCTestCase {
         XCTAssertEqual(identity.socketURL?.absoluteString, "wss://relay.example/base/v1/rooms/\(identity.room)?as=mac")
     }
 
+    func testQRCodeOpensTheWebAppWithTheCodeAfterTheHash() {
+        let uri = "ambient-pair:v1?relay=wss%3A%2F%2Fmac.ts.net%2Fambient&room=r&mac=m&token=t&name=Studio"
+        XCTAssertEqual(PairingOffer.link(uri: uri, webApp: URL(string: "https://example.com/review/")),
+                       "https://example.com/review/#" + uri)
+        XCTAssertEqual(PairingOffer.link(uri: uri, webApp: URL(string: "https://example.com/review/#/old")),
+                       "https://example.com/review/#" + uri, "an old fragment is dropped")
+        XCTAssertEqual(PairingOffer.link(uri: uri, webApp: nil), uri)
+        XCTAssertEqual(PairingOffer.link(uri: uri, webApp: URL(string: "ftp://example.com/")), uri)
+        XCTAssertEqual(PairingOffer.link(uri: uri, webApp: URL(string: "example.com/review")), uri, "no scheme")
+    }
+
+    func testDecodesMessagesForAChat() {
+        func decode(_ json: String) -> PhoneRequest? { PhoneRequest.decode(Data(json.utf8)) }
+        XCTAssertEqual(decode(#"{"type":"message","id":"m1","session":"claude:abc","text":"run the tests"}"#),
+                       .message(id: "m1", session: "claude:abc", text: "run the tests"))
+        XCTAssertNil(decode(#"{"type":"message","id":"m2","session":"claude:abc","text":"  \n "}"#), "blank")
+        XCTAssertNil(decode(#"{"type":"message","id":"m3","session":"","text":"hi"}"#), "no chat")
+        XCTAssertNil(decode(#"{"type":"message","id":"m4","text":"hi"}"#), "no chat")
+        let long = String(repeating: "x", count: 2500)
+        XCTAssertEqual(decode(#"{"type":"message","id":"m5","session":"codex:1","text":"\#(long)"}"#),
+                       .message(id: "m5", session: "codex:1", text: String(long.prefix(2000))))
+    }
+
+    func testDecodesScreenshotRequestsAndCarriesThePictureBack() throws {
+        func decode(_ json: String) -> PhoneRequest? { PhoneRequest.decode(Data(json.utf8)) }
+        XCTAssertEqual(decode(#"{"type":"screenshot","id":"s1","session":"claude:abc"}"#),
+                       .screenshot(id: "s1", session: "claude:abc"))
+        XCTAssertEqual(decode(#"{"type":"screenshot","id":"s1","session":"claude:abc"}"#)?.kind, "screenshot")
+        XCTAssertNil(decode(#"{"type":"screenshot","id":"s2","session":""}"#), "no chat")
+        XCTAssertNil(decode(#"{"type":"screenshot","id":"s3"}"#), "no chat")
+
+        // The biggest picture still fits one relay frame once sealed and encoded twice over.
+        let picture = Data(repeating: 0xAB, count: PhoneResult.maxImageBytes).base64EncodedString()
+        let result = try PhoneJSON.encoder.encode(PhoneResult(re: "s1", ok: true, image: picture))
+        let sealedAndEncoded = (result.count + 16) * 4 / 3 + 300
+        XCTAssertLessThan(sealedAndEncoded, 1 << 20)
+        let back = try PhoneJSON.decoder.decode(PhoneResult.self, from: result)
+        XCTAssertEqual(back.image, picture)
+        XCTAssertNil(back.text)
+    }
+
+    func testReadsTheTerminalsForegroundProcesses() {
+        let listing = """
+          501 Ss
+         4242 S+
+         4243 R+
+         7000 T
+        """
+        XCTAssertEqual(ProcessListing.foreground(listing), [4242, 4243])
+        XCTAssertEqual(ProcessListing.foreground(""), [])
+    }
+
+    func testOnlyChatsTheMacCanReachCanBeMessagedOrSentBack() {
+        let reachable = Session(agent: .claude, sessionId: "a", at: Date(timeIntervalSince1970: 0))
+        let unreachable = Session(agent: .codex, sessionId: "b", at: Date(timeIntervalSince1970: 0))
+        func review(_ id: String, session: String) -> PhoneReview {
+            PhoneReview(id: id, sessionId: session, agent: "claude", project: "p", machine: "m", title: "t",
+                        finishedAt: Date(timeIntervalSince1970: 1), added: 1, removed: 0, files: [], checks: .none,
+                        risks: [], diff: "", diffCut: false, canSendBack: false)
+        }
+        let state = PhoneState.make(mac: "Studio", sessions: [reachable, unreachable], asks: [],
+                                    reviews: [review("r1", session: reachable.id), review("r2", session: unreachable.id),
+                                              review("r3", session: "claude:ended")],
+                                    now: Date(), canMessage: { $0.id == reachable.id })
+        XCTAssertEqual(state.sessions.map(\.canMessage), [true, false])
+        XCTAssertEqual(state.reviews.map(\.canSendBack), [true, false, false])
+        XCTAssertFalse(PhoneState.make(mac: "Studio", sessions: [reachable], asks: [], reviews: [], now: Date())
+            .sessions[0].canMessage, "no one can be messaged unless the Mac says so")
+    }
+
     func testIdentityStoreKeepsOneIdentityPrivate() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -188,6 +258,50 @@ final class PhoneLinkCoreTests: XCTestCase {
         XCTAssertEqual(state.reviews.map(\.id), ["old", "new"])
         XCTAssertEqual(state.sessions.first?.project, "ambient")
     }
+
+    func testStateDiffsFitOneRelayFrame() throws {
+        func file(_ name: String, lines: Int) -> String {
+            "diff --git a/\(name) b/\(name)\n" + String(repeating: "+ a line of code in \(name)\n", count: lines)
+        }
+        func review(_ id: String, diff: String, files: Int = 1) -> PhoneReview {
+            PhoneReview(id: id, sessionId: id, agent: "claude", project: "p", machine: "m", title: "t",
+                        finishedAt: Date(timeIntervalSince1970: Double(id.count)), added: 1, removed: 0,
+                        files: (0..<files).map { PhoneFileChange(path: "Sources/Feature/File\($0).swift", added: $0, removed: 1) },
+                        checks: .none, risks: [], diff: diff, diffCut: false, canSendBack: false)
+        }
+        let small = review("s", diff: file("small.swift", lines: 10))
+        // Like a real Mac's: long file lists, and diffs full of quotes and slashes that JSON escapes.
+        let big = (1...19).map { n in
+            review(String(repeating: "b", count: n),
+                   diff: (1...40).map { file("src/\"f\($0)\".swift", lines: 200) }.joined(), files: n == 1 ? 900 : 219)
+        }
+        XCTAssertGreaterThan(big.map(\.diff.utf8.count).reduce(0, +), 4 * PhoneState.diffBudget)
+
+        let state = PhoneState.make(mac: "Studio", sessions: [], asks: [], reviews: [small] + big, now: Date())
+        XCTAssertGreaterThan(state.reviews.count, 5, "cutting diffs and file lists before dropping reviews")
+        XCTAssertLessThanOrEqual(try PhoneJSON.encoder.encode(state).count, PhoneState.maxBytes)
+        XCTAssertLessThanOrEqual(state.reviews.map(\.diff.utf8.count).reduce(0, +), PhoneState.diffBudget)
+        XCTAssertTrue(state.reviews.allSatisfy { $0.files.count <= 219 })
+        let longest = try XCTUnwrap(state.reviews.first { $0.id == "b" })
+        XCTAssertEqual(longest.files.count, PhoneState.filesWhenCut, "the biggest changes of a long list")
+        XCTAssertEqual(longest.files.first?.path, "Sources/Feature/File899.swift")
+        let kept = try XCTUnwrap(state.reviews.first { $0.id == "s" })
+        XCTAssertEqual(kept.diff, small.diff, "a small diff stays whole")
+        XCTAssertFalse(kept.diffCut)
+        for review in state.reviews where review.id != "s" {
+            XCTAssertTrue(review.diffCut)
+            XCTAssertTrue(review.diff.hasPrefix("diff --git "), "each big review keeps whole files")
+        }
+
+        // Sealed and encoded as the relay sees it, the state stays under its 1 MiB frame limit.
+        let key = SymmetricKey(size: .bits256)
+        let plain = try PhoneJSON.encoder.encode(state)
+        let sealed = try PhoneCrypto.seal(plain, key: key, from: "mac", to: "device", kind: "state")
+        let frame = try PhoneJSON.encoder.encode(PhoneEnvelope(kind: "state", from: "mac", to: "device",
+                                                               n: Base64URL.encode(sealed.nonce),
+                                                               c: Base64URL.encode(sealed.sealed)))
+        XCTAssertLessThan(frame.count, 1024 * 1024)
+    }
 }
 
 final class PhoneTailscaleTests: XCTestCase {
@@ -218,8 +332,35 @@ final class PhoneTailscaleTests: XCTestCase {
         XCTAssertEqual(Tailscale.unserveArguments(), ["serve", "--https=443", "--set-path=/ambient", "off"])
     }
 
+    func testTheWebAppSitsNextToTheRelay() {
+        XCTAssertEqual(Tailscale.webApp(relay: URL(string: "wss://studio.tail1.ts.net/ambient")!)?.absoluteString,
+                       "https://studio.tail1.ts.net/ambient/")
+        XCTAssertNil(Tailscale.webApp(relay: URL(string: "ws://127.0.0.1:47878")!), "only a published relay")
+        let link = PairingOffer.link(uri: "ambient-pair:v1?x=1",
+                                     webApp: Tailscale.webApp(relay: URL(string: "wss://studio.tail1.ts.net/ambient")!))
+        XCTAssertEqual(link, "https://studio.tail1.ts.net/ambient/#ambient-pair:v1?x=1")
+    }
+
     func testReadsTheRelaysPort() {
         XCTAssertEqual(RelayOutput.port(in: "ambient_relay listening on 127.0.0.1:52344"), 52344)
         XCTAssertNil(RelayOutput.port(in: "connect room=abcdef role=mac"))
+    }
+
+    func testAChatKeepsItsTimeUntilItsStateChanges() {
+        func chat(_ id: String, _ state: String, _ at: TimeInterval) -> PhoneSession {
+            PhoneSession(id: id, agent: "claude", project: "p", title: id, machine: "Mac", state: state,
+                         since: Date(timeIntervalSince1970: at), canMessage: true)
+        }
+        var clock = PhoneSessionClock()
+        _ = clock.pin([chat("a", "working", 100), chat("b", "idle", 50)])
+        // Another tool call: the activity time moved, the state on the phone didn't.
+        let ticked = clock.pin([chat("a", "working", 130), chat("b", "idle", 50)])
+        XCTAssertEqual(ticked[0].since, Date(timeIntervalSince1970: 100))
+        // The turn ends: now it moves.
+        let done = clock.pin([chat("a", "done", 160), chat("b", "idle", 50)])
+        XCTAssertEqual(done[0].since, Date(timeIntervalSince1970: 160))
+        // A chat that left and came back starts fresh.
+        _ = clock.pin([chat("b", "idle", 50)])
+        XCTAssertEqual(clock.pin([chat("a", "done", 200)])[0].since, Date(timeIntervalSince1970: 200))
     }
 }

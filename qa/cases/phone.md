@@ -208,3 +208,65 @@ Common setup for these cases, unless a case says otherwise:
 yet. Open it on your Mac.*
 
 **Known gap:** push notifications while the app is closed aren't built; the app is current only once opened.
+
+### PHN-009 · Scanning the code with the phone's camera opens the web app and pairs it
+
+- **Priority:** P1
+- **Type:** both
+- **Covers:** `Sources/AmbientCore/Phone/PhoneIdentity.swift`, `Sources/AmbientApp/Phone/PhoneLink.swift`, `Sources/AmbientApp/Settings/Panes/PhonePane.swift`, `Sources/AmbientApp/Preferences.swift`
+- **Automated by:** `PhoneLinkCoreTests.testQRCodeOpensTheWebAppWithTheCodeAfterTheHash`, `phone/app/test/pairing_link_test.dart`, `phone/app/test/pair_screen_test.dart`
+- **Needs:** the web app hosted over HTTPS (for example `flutter build web --base-href /review/`, served at a path
+  your phone can reach); an iPhone or Android phone on the tailnet
+
+**Steps**
+
+1. In Settings › Agents › Phone, type the web app's address (`https://…/review/`) in **Web app** and press Return.
+2. Click **Pair…** and scan the QR code with the phone's camera app.
+3. Look at the address bar in the browser that opens, then reload the page.
+4. Clear **Web app** and click **Pair…** again.
+
+**Expected**
+
+- Step 1: the row reads *The QR code opens it.*; an address without `https://` reads *Use an https:// address.* and
+  the QR code stays the bare code.
+- Step 2: the camera offers to open the web app; it opens with the code filled in and pairs without a tap, then shows
+  *Your agents*. An expired or used code shows *Your Mac didn't answer…* under **Pair with Mac**.
+- Step 3: the address is the web app's alone, with nothing after `#`; reloading doesn't pair again.
+- Step 4: the QR code holds the bare `ambient-pair:v1?…` code again, for the Ambient Review app to scan.
+
+### PHN-010 · A message from the phone is typed into the chat on the Mac
+
+- **Priority:** P0
+- **Type:** both
+- **Covers:** `Sources/AmbientApp/Phone/ChatDelivery.swift`, `Sources/AmbientCore/Phone/ProcessListing.swift`, `Sources/AmbientApp/Focus/Focuser.swift`, `Sources/AmbientApp/Phone/PhoneLink.swift`, `Sources/AmbientCore/Phone/PhoneProtocol.swift`
+- **Automated by:** `PhoneLinkCoreTests.testDecodesMessagesForAChat`, `PhoneLinkCoreTests.testReadsTheTerminalsForegroundProcesses`, `PhoneLinkCoreTests.testOnlyChatsTheMacCanReachCanBeMessagedOrSentBack`, `phone/app/test/chat_message_test.dart`
+- **Needs:** a paired phone (PHN-001); Accessibility on for Ambient; a Claude Code chat in Terminal or iTerm2, one in
+  tmux, and one in the Claude desktop app
+
+**Steps**
+
+1. On the phone, open **Your agents** and look at **Chats**.
+2. Copy something to the Mac's clipboard. Tap the Terminal chat, write `say hello` and tap **Send**. Don't touch the Mac.
+3. Repeat for the tmux chat and the Claude app chat, and once while the agent in a terminal chat is busy.
+4. In a terminal chat, quit the agent (`/exit`) so the tab shows a shell, then send a message to it from the phone
+   before Ambient notices it ended.
+5. Send a message while moving the Mac's mouse.
+6. On a review whose chat is still open, tap **Send back**, write a note and send it.
+7. Turn Accessibility off for Ambient and look at **Chats** again.
+
+**Expected**
+
+- Step 1: every chat on this Mac is listed with its agent and state; chats Ambient can type into show a speech
+  bubble, the others a Mac icon and *Ambient can't type into this chat. Open it on your Mac.* when tapped.
+- Step 2: the chat comes to the front, the message appears in it and is sent; the phone shows *Sent to …*; the
+  clipboard holds what you copied, not the message.
+- Step 3: the tmux message arrives without the pane coming to the front; the Claude app opens that chat and sends it;
+  a busy agent queues it as typed input.
+- Step 4: nothing is typed into the shell; the phone shows *The agent isn't in front in its terminal, so nothing was
+  typed.*
+- Step 5: *Someone is using this Mac right now. Try again in a few seconds.*, and nothing is typed.
+- Step 6: the note is typed into the chat and the review leaves the queue.
+- Step 7: only tmux chats can still be messaged.
+
+**Known gap:** chats in editors (VS Code, Cursor) come to the front by window title; the message goes wherever that
+window's keyboard focus is, which may not be the agent's chat box.

@@ -27,6 +27,10 @@ final class PhoneLink: ObservableObject {
     private let macName: String
     private let log = Logger(subsystem: "com.viveky259259.Ambient", category: "phone")
     private let work = DispatchQueue(label: "com.viveky259259.Ambient.phone", qos: .utility)
+    private let delivery = ChatDelivery()
+    /// The content of the last state sent to every device, to skip sending the same again.
+    private var lastSent: Data?
+    private var clock = PhoneSessionClock()
     private var socket: URLSessionWebSocketTask?
     private var backoff: TimeInterval = 1
     private var reconnect: DispatchWorkItem?
@@ -57,17 +61,21 @@ final class PhoneLink: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] change in self?.track(change) }
             .store(in: &cancellables)
-        // Any change to sessions or prompts, at most twice a second.
+        // Any change to sessions or prompts, at most every 2 s.
         model.$sessions.map { _ in () }
             .merge(with: permissions.$entries.map { _ in () }, $book.map { _ in () })
-            .throttle(for: .milliseconds(500), scheduler: DispatchQueue.main, latest: true)
+            .throttle(for: .seconds(2), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in self?.sendState() }
             .store(in: &cancellables)
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.sendState() }
+        // The heartbeat sends the state even when nothing changed: the phone counts the Mac offline after 90 s.
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.sendState(force: true) }
         RunLoop.main.add(timer, forMode: .common)
         heartbeat = timer
+        // @Published tells subscribers before it stores the value: hop to the next main-loop turn, or relayChanged
+        // reads the relay's old state (no port yet) and never connects.
         relay.$state
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] state in self?.relayChanged(state) }
             .store(in: &cancellables)
         connectIfNeeded()
@@ -148,7 +156,15 @@ final class PhoneLink: ObservableObject {
 
     func pairingText() -> String? {
         guard let offer, offer.expires > Date() else { return nil }
-        return try? offer.uri(identity: identity, macName: macName)
+        guard let uri = try? offer.uri(identity: identity, macName: macName) else { return nil }
+        return PairingOffer.link(uri: uri, webApp: webApp)
+    }
+
+    /// Where the pairing code's link opens: the user's own web app, or the one this Mac's relay serves.
+    var webApp: URL? {
+        let own = prefs.phoneWebApp.trimmingCharacters(in: .whitespaces)
+        if !own.isEmpty { return URL(string: own) }
+        return usesTailscale ? relay.webApp : nil
     }
 
     func cancelPairing() {
@@ -191,7 +207,7 @@ final class PhoneLink: ObservableObject {
         socket = task
         task.resume()
         receive(on: task)
-        sendState()
+        sendState(force: true)
     }
 
     private func receive(on task: URLSessionWebSocketTask) {
@@ -206,7 +222,9 @@ final class PhoneLink: ObservableObject {
                 case .success:
                     self.receive(on: task)
                 case let .failure(error):
-                    self.log.notice("Relay socket closed: \(error.localizedDescription, privacy: .public)")
+                    // The relay says why it closed: 4400 a bad envelope, 4413 a frame over 1 MiB, 4429 too many.
+                    let code = task.closeCode.rawValue
+                    self.log.notice("Relay socket closed (\(code)): \(error.localizedDescription, privacy: .public)")
                     self.dropSocket()
                 }
             }
@@ -261,8 +279,72 @@ final class PhoneLink: ObservableObject {
               let plain = try? PhoneCrypto.open(sealed, nonce: nonce, key: key, from: envelope.from,
                                                 to: PhoneEnvelope.mac, kind: "msg"),
               let request = PhoneRequest.decode(plain) else { return }
-        let result = perform(request)
-        if let reply = seal(result, to: envelope.from, kind: "msg") { send(reply) }
+        let device = envelope.from
+        log.notice("Request from a device: \(request.kind, privacy: .public)")
+        let reply: (PhoneResult) -> Void = { [weak self] result in
+            if !result.ok { self?.log.notice("Answered \(request.kind, privacy: .public): \(result.message ?? "", privacy: .public)") }
+            guard let self, let sealed = self.seal(result, to: device, kind: "msg") else { return }
+            self.send(sealed)
+        }
+        switch request {
+        case let .message(id, sessionId, text):
+            deliver(text, toSession: sessionId) { error in
+                reply(PhoneResult(re: id, ok: error == nil, message: error))
+            }
+        case let .screenshot(id, sessionId):
+            guard let session = model.sessions.first(where: { $0.id == sessionId && !$0.isRemote }) else {
+                return reply(PhoneResult(re: id, ok: false, message: "That chat isn't open on your Mac anymore."))
+            }
+            delivery.look(at: session) { result in
+                switch result {
+                case let .success(.image(jpeg)):
+                    reply(PhoneResult(re: id, ok: true, image: jpeg.base64EncodedString()))
+                case let .success(.text(text)):
+                    reply(PhoneResult(re: id, ok: true, text: text))
+                case let .failure(error):
+                    reply(PhoneResult(re: id, ok: false, message: error.message))
+                }
+            }
+        case let .chat(id, sessionId):
+            guard let session = model.sessions.first(where: { $0.id == sessionId && !$0.isRemote }) else {
+                return reply(PhoneResult(re: id, ok: false, message: "That chat isn't open on your Mac anymore."))
+            }
+            // Transcripts are files, some of them large: read the end off the main thread.
+            let transcript = ChatTranscript(userHome: FileManager.default.homeDirectoryForCurrentUser)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let lines = transcript.lines(for: session)
+                DispatchQueue.main.async {
+                    if let lines {
+                        reply(PhoneResult(re: id, ok: true, lines: lines))
+                    } else {
+                        reply(PhoneResult(re: id, ok: false,
+                                          message: "Ambient can't read this chat's messages. Look at its window instead."))
+                    }
+                }
+            }
+        case let .sendBack(id, reviewId, text):
+            guard let review = book.reviews.first(where: { $0.id == reviewId }) else {
+                return reply(PhoneResult(re: id, ok: false, message: "This review is gone from your Mac."))
+            }
+            deliver(text, toSession: review.sessionId) { [weak self] error in
+                if error == nil, let self {
+                    self.book.remove(reviewId)
+                    self.saveBook()
+                }
+                reply(PhoneResult(re: id, ok: error == nil, message: error))
+            }
+        default:
+            reply(perform(request))
+        }
+    }
+
+    /// Types `text` into the chat on this Mac; `done` gets nil, or why it didn't go.
+    private func deliver(_ text: String, toSession id: String, done: @escaping (String?) -> Void) {
+        guard let session = model.sessions.first(where: { $0.id == id && !$0.isRemote }) else {
+            log.notice("No local chat \(id, privacy: .public) for a message")
+            return done("That chat isn't open on your Mac anymore.")
+        }
+        delivery.deliver(text, to: session, done: done)
     }
 
     private func perform(_ request: PhoneRequest) -> PhoneResult {
@@ -276,24 +358,39 @@ final class PhoneLink: ObservableObject {
             book.remove(review)
             saveBook()
             return PhoneResult(re: id, ok: true)
-        case let .sendBack(id, _, _):
-            return PhoneResult(re: id, ok: false, message: "Sending back isn't available yet. Open it on your Mac.")
+        case let .sendBack(id, _, _), let .message(id, _, _), let .screenshot(id, _), let .chat(id, _):
+            // Handled in `handle`: delivery finishes later.
+            return PhoneResult(re: id, ok: false, message: "Try again.")
         case let .refresh(id):
-            sendState()
+            sendState(force: true)
             return PhoneResult(re: id, ok: true)
         }
     }
 
     // MARK: Outgoing state
 
-    private func sendState(to only: String? = nil) {
+    /// Sends each device the state, when it differs from the last one sent (or `force`, or for one new device): a
+    /// phone on a slow link can't take a fresh copy every time any session ticks.
+    private func sendState(to only: String? = nil, force: Bool = false) {
         guard socket != nil else { return }
         let devices = only.map { [$0] } ?? identity.devices.map(\.key)
         guard !devices.isEmpty else { return }
         let local = model.sessions.filter { !$0.isRemote }
-        let state = PhoneState.make(mac: macName, sessions: local,
-                                    asks: permissions.entries.map { ($0.ask, $0.deadline) },
-                                    reviews: book.reviews, now: Date())
+        let made = PhoneState.make(mac: macName, sessions: local,
+                                   asks: permissions.entries.map { ($0.ask, $0.deadline) },
+                                   reviews: book.reviews, now: Date(), canMessage: ChatDelivery.canMessage)
+        var state = made
+        // The phone sorts chats itself; a fixed order here keeps a reshuffle on the Mac from counting as a change.
+        state.sessions = clock.pin(state.sessions.sorted { $0.id < $1.id })
+        var content = state
+        content.id = ""
+        content.at = Date(timeIntervalSince1970: 0)
+        let digest = try? PhoneJSON.encoder.encode(content)
+        if only == nil {
+            guard force || digest != lastSent else { return }
+            lastSent = digest
+        }
+        log.notice("State to \(devices.count, privacy: .public) device(s): \(digest?.count ?? 0, privacy: .public) bytes")
         for device in devices {
             if let envelope = seal(state, to: device, kind: "state") { send(envelope) }
         }
