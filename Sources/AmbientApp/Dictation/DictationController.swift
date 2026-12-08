@@ -194,7 +194,7 @@ final class DictationController: ObservableObject {
 
     private func explainAccessibility() {
         guard !prefs.dictationAccessExplained else {
-            return show("Dictation needs Accessibility to type for you: Settings › Voice")
+            return show("Dictation needs Accessibility to type for you: Settings › Voice & Sound")
         }
         prefs.dictationAccessExplained = true
         let alert = NSAlert()
