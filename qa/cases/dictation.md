@@ -102,7 +102,7 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - **Priority:** P0
 - **Type:** both
 - **Covers:** `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/Dictation/DictationController.swift`, `Sources/AmbientCore/Speech/Dictation.swift`
-- **Automated by:** `DictationSecureLatchTests`
+- **Automated by:** `DictationSecureLatchTests`, `DictationDeliveryTests`
 - **Needs:** the shared setup; any password field, for example a website's sign-in form
 
 **Steps**
