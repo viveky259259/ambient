@@ -418,6 +418,12 @@ final class VoiceSyncController: ObservableObject {
         clipboardTimer = timer
     }
 
+    /// Ambient put the clipboard back as it was, after borrowing it to paste: that's not a new copy, and what's on it
+    /// may be from before sharing was turned on.
+    func clipboardRestored() {
+        clipboardSeen = NSPasteboard.general.changeCount
+    }
+
     /// Sends a new copy to each paired Mac that's connected now. One that's away would only get it once it's stale.
     private func checkClipboard() {
         let board = NSPasteboard.general

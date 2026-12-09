@@ -31,6 +31,7 @@ One file per feature area in `qa/cases/`, each with its own id prefix.
 | [pet.md](cases/pet.md) | `PET-` | Desktop pet |
 | [wallpaper.md](cases/wallpaper.md) | `WAL-` | Living wallpaper and today's story |
 | [read-aloud.md](cases/read-aloud.md) | `SPK-` | Read aloud, every voice, the offline voice download |
+| [dictation.md](cases/dictation.md) | `DCT-` | Dictation into any app's text field |
 | [speaker-mic.md](cases/speaker-mic.md) | `SPM-` | Ambient speaker, Ambient Microphone, voice sync, the audio driver |
 | [remote.md](cases/remote.md) | `RMT-` | Remote machines over ssh |
 | [memory.md](cases/memory.md) | `MEM-` | Working memory shared between agents |

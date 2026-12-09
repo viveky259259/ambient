@@ -11,6 +11,8 @@ final class IslandViewModel: ObservableObject {
         case bloom(String)
         /// Reading a selection aloud, or why it couldn't.
         case speech
+        /// Dictating into another app, or why it couldn't.
+        case dictation
         /// A permission prompt to answer, by its id.
         case permission(String)
         /// A voice being recorded here for another Mac, one that just arrived, or a note about either.
@@ -34,6 +36,8 @@ final class IslandViewModel: ObservableObject {
     @Published var permissionCount = 0
     /// Voice sync, for the voice card and the incoming wings. None in the Settings preview.
     let voice: VoiceSyncController?
+    /// Dictation, for its row. None in the Settings preview.
+    let dictation: DictationController?
 
     var onOpen: (Session) -> Void = { _ in }
     var onStopSpeech: () -> Void = {}
@@ -53,9 +57,10 @@ final class IslandViewModel: ObservableObject {
     /// Showing every session, the island grows to this many rows and scrolls the rest.
     static let maxAllRows = 10
 
-    init(geometry: IslandGeometry, voice: VoiceSyncController? = nil) {
+    init(geometry: IslandGeometry, voice: VoiceSyncController? = nil, dictation: DictationController? = nil) {
         self.geometry = geometry
         self.voice = voice
+        self.dictation = dictation
     }
 
     var primary: Session? { IslandPolicy.primary(sessions) }
@@ -79,11 +84,14 @@ final class IslandViewModel: ObservableObject {
         case .collapsed: return CGSize(width: collapsed, height: h)
         case .bloom: return CGSize(width: max(collapsed, 400), height: h + 74)
         case .speech: return CGSize(width: max(collapsed, 360), height: h + 48)
+        case .dictation: return CGSize(width: max(collapsed, 440), height: h + 48)
         case .voice: return CGSize(width: max(collapsed, 440), height: h + (voice.map(VoiceCard.height(for:)) ?? 52))
         case .voiceIncoming: return CGSize(width: collapsed, height: h)
         case .permission:
             let hintLines = permission?.ask.hintLines ?? 1
-            return CGSize(width: max(collapsed, 440), height: h + 100 + CGFloat(hintLines) * 15)
+            // Dictation's row stays above the prompt, so what's being said can still be thrown away.
+            let dictating: CGFloat = dictation.map { $0.state == .idle ? 0 : 48 } ?? 0
+            return CGSize(width: max(collapsed, 440), height: h + 100 + CGFloat(hintLines) * 15 + dictating)
         case .expanded:
             let rows = CGFloat(min(max(1, listed.count), Self.maxAllRows))
             return CGSize(width: max(collapsed, 440), height: h + 12 + rows * 52 + 44)

@@ -61,6 +61,10 @@ final class Preferences: ObservableObject {
     @Published var speechAccessExplained: Bool { didSet { defaults.set(speechAccessExplained, forKey: "speechAccessExplained") } }
     /// A `Shortcut.stored` value; nil for the default (⌥⎋).
     @Published var speechShortcut: String? { didSet { defaults.set(speechShortcut, forKey: "speechShortcut") } }
+    /// A `Shortcut.stored` value; nil for the default (⌃⌥D).
+    @Published var dictationShortcut: String? { didSet { defaults.set(dictationShortcut, forKey: "dictationShortcut") } }
+    /// Dictation's Accessibility explanation has been shown once.
+    @Published var dictationAccessExplained: Bool { didSet { defaults.set(dictationAccessExplained, forKey: "dictationAccessExplained") } }
     /// The island has shown its one-time read-aloud hint, or the shortcut has been used, so no hint is needed.
     @Published var speechHintShown: Bool { didSet { defaults.set(speechHintShown, forKey: "speechHintShown") } }
     /// Answer Claude Code and Codex permission prompts from the island. Kept in ~/.ambient/permissions.json,
@@ -201,6 +205,8 @@ final class Preferences: ObservableObject {
         speechReadsCode = defaults.bool(forKey: "speechReadsCode")
         speechAccessExplained = defaults.bool(forKey: "speechAccessExplained")
         speechShortcut = defaults.string(forKey: "speechShortcut")
+        dictationShortcut = defaults.string(forKey: "dictationShortcut")
+        dictationAccessExplained = defaults.bool(forKey: "dictationAccessExplained")
         speechHintShown = defaults.bool(forKey: "speechHintShown")
         taskLLMEnabled = defaults.bool(forKey: "taskLLMEnabled")
         taskLLMMCPURL = defaults.string(forKey: "taskLLMMCPURL") ?? "http://127.0.0.1:5051/mcp"

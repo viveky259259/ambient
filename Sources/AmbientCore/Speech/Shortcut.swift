@@ -46,6 +46,9 @@ public struct Shortcut: Codable, Equatable, Sendable {
     /// Voice sync's: press to start recording a voice for another Mac, press again to send it.
     public static let controlOptionV = Shortcut(keyCode: 9, modifiers: [.control, .option], key: "V")
 
+    /// Dictation's: hold it and talk, let go to type what you said.
+    public static let controlOptionD = Shortcut(keyCode: 2, modifiers: [.control, .option], key: "D")
+
     public static func `default`(systemSpeakSelectionOn: Bool) -> Shortcut {
         systemSpeakSelectionOn ? .controlOptionS : .optionEscape
     }

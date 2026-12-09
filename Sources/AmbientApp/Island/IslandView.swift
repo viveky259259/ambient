@@ -7,7 +7,7 @@ struct IslandView: View {
     private var size: CGSize { model.currentSize }
     private var expandedLike: Bool {
         switch model.presentation {
-        case .bloom, .expanded, .speech, .permission, .voice: true
+        case .bloom, .expanded, .speech, .dictation, .permission, .voice: true
         default: false
         }
     }
@@ -60,9 +60,16 @@ struct IslandView: View {
                           onResume: model.onResumeSpeech, onUseMacVoice: model.onUseMacVoice)
             }
             .transition(.opacity)
+        case .dictation:
+            VStack(spacing: 0) {
+                Color.clear.frame(height: model.geometry.notchHeight)
+                if let dictation = model.dictation { DictationRow(dictation: dictation) }
+            }
+            .transition(.opacity)
         case .permission:
             VStack(spacing: 0) {
                 Color.clear.frame(height: model.geometry.notchHeight)
+                if let dictation = model.dictation, dictation.state != .idle { DictationRow(dictation: dictation) }
                 if let entry = model.permission {
                     PermissionCard(entry: entry, count: model.permissionCount,
                                    onAnswer: { model.onAnswer(entry.ask.id, $0) },

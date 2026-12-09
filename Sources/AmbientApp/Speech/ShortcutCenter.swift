@@ -11,6 +11,8 @@ final class ShortcutCenter: ObservableObject {
     @Published private(set) var note: String?
     /// True once the shortcut has been pressed; the island's hint stops then.
     var onPress: () -> Void = {}
+    /// The key came back up, after this many seconds down. Only dictation, which is held, listens for it.
+    var onRelease: (TimeInterval) -> Void = { _ in }
 
     private let prefs: Preferences
     private let key: ReferenceWritableKeyPath<Preferences, String?>
@@ -64,7 +66,7 @@ final class ShortcutCenter: ObservableObject {
 
     private func register() {
         hotKey = nil
-        hotKey = HotKey(shortcut) { [weak self] in self?.onPress() }
+        hotKey = HotKey(shortcut, action: { [weak self] in self?.onPress() }, released: { [weak self] in self?.onRelease($0) })
         if hotKey == nil {
             note = "\(shortcut.display) is used by another app. Pick another shortcut."
         } else if isDefault, key == \Preferences.speechShortcut, shortcut == .controlOptionS {

@@ -157,6 +157,9 @@ final class VoiceRecorder: @unchecked Sendable {
         engine.stop()
     }
 
+    /// Why recognition stopped, when it stopped by itself. On the main thread.
+    private(set) var recognitionError: Error?
+
     private func recognized(_ result: SFSpeechRecognitionResult?, error: Error?) {
         if let result {
             // A stretch the recognizer has finished carries its metadata, or is the final result.
@@ -166,6 +169,8 @@ final class VoiceRecorder: @unchecked Sendable {
             onText(text)
         }
         guard result?.isFinal == true || error != nil else { return }
+        // Ending with nothing heard is reported as an error too, so it's kept only for a caller that got no words.
+        if let error { recognitionError = error }
         task = nil
         transcribed?()
     }

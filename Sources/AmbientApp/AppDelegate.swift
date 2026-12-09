@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var shortcuts = ShortcutCenter(prefs: prefs)
     private lazy var voiceSync = VoiceSyncController(paths: paths, prefs: prefs)
     private lazy var voiceShortcuts = ShortcutCenter(prefs: prefs, key: \.voiceSyncShortcut, fallback: { .controlOptionV })
+    private lazy var dictation = DictationController(prefs: prefs)
+    private lazy var dictationShortcuts = ShortcutCenter(prefs: prefs, key: \.dictationShortcut, fallback: { .controlOptionD })
     private lazy var nowPlaying = NowPlaying(speech: speech)
     private lazy var speaker = SpeakerController(prefs: prefs, paths: paths)
     private lazy var mic = MicController(prefs: prefs, paths: paths)
@@ -77,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.notifier = notifier
 
         island = IslandController(model: model, prefs: prefs, speech: speech, permissions: permissions,
-                                  voice: voiceSync) { [weak self] in self?.showSetup() }
+                                  voice: voiceSync, dictation: dictation) { [weak self] in self?.showSetup() }
         island?.start()
 
         pet = PetController(model: model, prefs: prefs, speech: speech) { [weak self] in self?.showSetup() }
@@ -116,6 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shortcuts.start()
         voiceShortcuts.onPress = { [weak self] in self?.voiceSync.toggle() }
         voiceShortcuts.start()
+        dictation.isRecordingElsewhere = { [weak self] in self?.voiceSync.outgoing != nil }
+        dictation.onWillListen = { [weak self] in if self?.speech.isActive == true { self?.speech.stop() } }
+        dictation.shortcutName = { [weak self] in self?.dictationShortcuts.shortcut.display ?? Shortcut.controlOptionD.display }
+        TextInserter.onClipboardRestored = { [weak self] in self?.voiceSync.clipboardRestored() }
+        dictationShortcuts.onPress = { [weak self] in self?.dictation.keyDown() }
+        dictationShortcuts.onRelease = { [weak self] held in self?.dictation.keyUp(held: held) }
+        dictationShortcuts.start()
         nowPlaying.start()
         showShortcutHintOnce()
         voicePack.onRemove = { [weak self] in
@@ -156,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model.saveNow()
+        dictation.cancel()
         voiceSync.quit()
         speaker.quit()
         mic.quit()
@@ -180,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let view = SettingsView(setup: setup, prefs: prefs, model: model, remote: remote, wallpaper: wallpaper,
                                     speech: speech, voicePack: voicePack, shortcuts: shortcuts,
                                     voiceSync: voiceSync, voiceShortcuts: voiceShortcuts, speaker: speaker, mic: mic,
+                                    dictationShortcuts: dictationShortcuts,
                                     onDemo: { [weak self] in self?.playDemo() },
                                     onPreviewSound: { [weak notifier] in notifier?.preview($0) },
                                     onDone: { [weak self] in

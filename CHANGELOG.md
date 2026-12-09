@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Dictate into any app.** Hold ⌃⌥D and talk, then let go: what you said is typed where the cursor is, in a
+  browser, a native app, a terminal or an agent's chat box. A quick tap keeps it listening until you press again. The
+  island shows the words as they're heard, and ✕ throws them away. They're recognized on this Mac. Password fields
+  are left alone, and if the cursor has moved to another field by the time you finish, the words go on the clipboard
+  instead of into the wrong place. Change the shortcut in Settings › Voice & Sound › Read Aloud.
 - **Ambient in the Share menu**: send files, photos, links and text to a paired Mac, as you would with AirDrop. Once
   a Mac follows this one, *Ambient* shows in the Share menu (Finder, Photos, Safari, Preview and other apps): choose
   the Mac and Send. Text and links arrive as a note; files arrive in the other Mac's Downloads, marked as downloaded,
