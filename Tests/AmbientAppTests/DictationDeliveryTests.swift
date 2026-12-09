@@ -19,6 +19,26 @@ import Testing
         #expect(NSPasteboard.general.changeCount == clipboard)
     }
 
+    /// Secure input comes on during the wait to see whether the field took the words: it was off at the look before
+    /// the wait, and on at the one before the copy.
+    @Test func secureInputSeenDuringTheWaitKeepsTheWordsOffTheClipboard() {
+        var looks = 0
+        let refused = {
+            looks += 1
+            return looks > 1
+        }
+        let before = refused()
+        let clipboard = NSPasteboard.general.changeCount
+
+        let unverified = TextInserter.offer("my secret words", as: .unverified, refused: refused)
+        let moved = TextInserter.offer("my secret words", as: .clipboard, refused: refused)
+
+        #expect(!before)
+        #expect(unverified == .refused)
+        #expect(moved == .refused)
+        #expect(NSPasteboard.general.changeCount == clipboard)
+    }
+
     @Test func nothingSaidIsNothingToDeliver() async {
         let clipboard = NSPasteboard.general.changeCount
         let route = await TextInserter.insert("   ", into: TextInserter.target(), refused: { true })

@@ -66,9 +66,10 @@ enum TextInserter {
                 log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
                 return .accessibility
             case .unclear:
-                copy(text)
-                log.notice("dictation: \(text.count) characters for \(app, privacy: .public) left on the clipboard, unverified")
-                return .unverified
+                // The wait for the field was long enough for the cursor to reach a password field.
+                let route = offer(text, as: .unverified, refused: refused)
+                log.notice("dictation: \(text.count) characters for \(app, privacy: .public): \(route.rawValue, privacy: .public)")
+                return route
             case .untouched:
                 break
             }
@@ -85,14 +86,20 @@ enum TextInserter {
     private static func check(_ target: Target, _ transcript: String, _ refused: () -> Bool) -> Route? {
         if refused() || isSecure(Self.target()) { return .refused }
         guard stillFocused(target) else {
-            copy(transcript.trimmingCharacters(in: .whitespacesAndNewlines))
-            return .clipboard
+            return offer(transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard, refused: refused)
         }
         return nil
     }
 
-    /// Puts `text` on the clipboard for the user to paste, when it can't be typed for them.
-    static func copy(_ text: String) {
+    /// Leaves `text` on the clipboard for the user to paste, as `route`, unless secure input is on or was seen: then
+    /// it goes nowhere. Every copy of dictated words goes through here, so none skips that look.
+    static func offer(_ text: String, as route: Route, refused: () -> Bool) -> Route {
+        if refused() || isSecure(Self.target()) { return .refused }
+        copy(text)
+        return route
+    }
+
+    private static func copy(_ text: String) {
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
