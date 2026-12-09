@@ -52,49 +52,86 @@ enum TextInserter {
         return CFEqual(was, current)
     }
 
+    /// What delivery reaches outside this process: the other app's field, the keyboard and what macOS says of secure
+    /// input. Tests put their own in, so a test never types into whatever app is in front.
+    struct Hands {
+        /// The cursor is in a password field, or secure input is on.
+        var secure: () -> Bool
+        /// The cursor is still in the field the words were dictated for.
+        var stillFocused: () -> Bool
+        var characterBeforeCursor: () -> Character?
+        /// Replaces the selection through Accessibility, and waits to see whether the field took the words.
+        var type: @MainActor (String) async -> Dictation.Typed
+        /// Waits for the shortcut's own keys to come up: they would turn ⌘V into ⌃⌥⌘V.
+        var waitForModifiers: @MainActor () async -> Void
+        var pressPaste: () -> Void
+
+        static func real(for target: Target) -> Hands {
+            Hands(secure: { isSecure(TextInserter.target()) },
+                  stillFocused: { TextInserter.stillFocused(target) },
+                  characterBeforeCursor: { focusedElement().flatMap(TextInserter.characterBeforeCursor) },
+                  type: { text in
+                      guard let element = focusedElement() else { return .untouched }
+                      return await insertThroughAccessibility(text, into: element)
+                  },
+                  waitForModifiers: {
+                      for _ in 0..<40 where !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty {
+                          try? await Task.sleep(nanoseconds: 25_000_000)
+                      }
+                  },
+                  pressPaste: {
+                      let source = CGEventSource(stateID: .combinedSessionState)
+                      for down in [true, false] {
+                          let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
+                          event?.flags = .maskCommand
+                          event?.post(tap: .cghidEventTap)
+                      }
+                  })
+        }
+    }
+
     /// Types `transcript` at the cursor, as long as it's still in `target`, the field it was dictated for. Nil when
     /// there was nothing to type.
     /// `refused` says whether secure input has been on at any point since dictation started.
     @MainActor static func insert(_ transcript: String, into target: Target,
-                                  refused: @escaping () -> Bool = { false }) async -> Route? {
-        guard let route = check(target, transcript, refused) else {
-            let element = focusedElement()
-            guard let text = Dictation.insertion(transcript, before: element.flatMap(characterBeforeCursor)) else { return nil }
-            let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-            switch element == nil ? .untouched : await insertThroughAccessibility(text, into: element!) {
-            case .inserted:
-                log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
-                return .accessibility
-            case .unclear:
-                // The wait for the field was long enough for the cursor to reach a password field.
-                let route = offer(text, as: .unverified, refused: refused)
-                log.notice("dictation: \(text.count) characters for \(app, privacy: .public): \(route.rawValue, privacy: .public)")
-                return route
-            case .untouched:
-                break
-            }
-            let route = await paste(text, transcript: transcript, into: target, refused: refused)
-            log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
+                                  refused: @escaping () -> Bool = { false }, hands: Hands? = nil) async -> Route? {
+        let hands = hands ?? .real(for: target)
+        if let route = check(transcript, refused, hands) { return route }
+        guard let text = Dictation.insertion(transcript, before: hands.characterBeforeCursor()) else { return nil }
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+        switch await hands.type(text) {
+        case .inserted:
+            log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
+            return .accessibility
+        case .unclear:
+            // The wait for the field was long enough for the cursor to reach a password field.
+            let route = offer(text, as: .unverified, refused: refused, hands: hands)
+            log.notice("dictation: \(text.count) characters for \(app, privacy: .public): \(route.rawValue, privacy: .public)")
             return route
+        case .untouched:
+            break
         }
+        let route = await paste(text, transcript: transcript, refused: refused, hands: hands)
+        log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
         return route
     }
 
     /// Why the words can't be typed right now, if they can't: the cursor is in a password field, where they go
-    /// nowhere, or it left `target`, and they go on the clipboard. Asked again after every wait, since the user can
-    /// click elsewhere during one.
-    private static func check(_ target: Target, _ transcript: String, _ refused: () -> Bool) -> Route? {
-        if refused() || isSecure(Self.target()) { return .refused }
-        guard stillFocused(target) else {
-            return offer(transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard, refused: refused)
+    /// nowhere, or it left the field they were for, and they go on the clipboard. Asked again after every wait, since
+    /// the user can click elsewhere during one.
+    private static func check(_ transcript: String, _ refused: () -> Bool, _ hands: Hands) -> Route? {
+        if refused() || hands.secure() { return .refused }
+        guard hands.stillFocused() else {
+            return offer(transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard, refused: refused,
+                         hands: hands)
         }
         return nil
     }
 
     /// Leaves `text` on the clipboard for the user to paste, as `route`, unless secure input is on or was seen: then
     /// it goes nowhere. Every copy of dictated words goes through here, so none skips that look.
-    static func offer(_ text: String, as route: Route, refused: () -> Bool) -> Route {
-        if refused() || isSecure(Self.target()) { return .refused }
+    static func offer(_ text: String, as route: Route, refused: () -> Bool, hands: Hands? = nil) -> Route {
+        if refused() || (hands?.secure() ?? isSecure(Self.target())) { return .refused }
         copy(text)
         return route
     }
@@ -186,14 +223,11 @@ enum TextInserter {
     // MARK: - Paste
 
     /// Presses ⌘V with `text` on the clipboard, then puts the clipboard back as it was.
-    @MainActor private static func paste(_ text: String, transcript: String, into target: Target,
-                                         refused: () -> Bool) async -> Route {
-        // The shortcut's own modifiers would turn ⌘V into ⌃⌥⌘V; wait for them to be released.
-        for _ in 0..<40 where !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty {
-            try? await Task.sleep(nanoseconds: 25_000_000)
-        }
+    @MainActor private static func paste(_ text: String, transcript: String, refused: () -> Bool,
+                                         hands: Hands) async -> Route {
+        await hands.waitForModifiers()
         // That wait, and the one for Accessibility before it, is long enough to click into another field.
-        if let route = check(target, transcript, refused) { return route }
+        if let route = check(transcript, refused, hands) { return route }
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
@@ -210,12 +244,7 @@ enum TextInserter {
         board.writeObjects([item])
         let ours = board.changeCount
 
-        let source = CGEventSource(stateID: .combinedSessionState)
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
-            event?.flags = .maskCommand
-            event?.post(tap: .cghidEventTap)
-        }
+        hands.pressPaste()
         // The app reads the clipboard when it gets round to the key, so it stays ours for a moment.
         try? await Task.sleep(nanoseconds: 400_000_000)
         // Something copied meanwhile is newer than what was saved, and stays.
