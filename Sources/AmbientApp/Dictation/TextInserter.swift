@@ -51,8 +51,10 @@ enum TextInserter {
 
     /// Types `transcript` at the cursor, as long as it's still in `target`, the field it was dictated for. Nil when
     /// there was nothing to type.
-    @MainActor static func insert(_ transcript: String, into target: Target) async -> Route? {
-        guard let route = check(target, transcript) else {
+    /// `refused` says whether secure input has been on at any point since dictation started.
+    @MainActor static func insert(_ transcript: String, into target: Target,
+                                  refused: @escaping () -> Bool = { false }) async -> Route? {
+        guard let route = check(target, transcript, refused) else {
             let element = focusedElement()
             guard let text = Dictation.insertion(transcript, before: element.flatMap(characterBeforeCursor)) else { return nil }
             let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
@@ -60,7 +62,7 @@ enum TextInserter {
                 log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
                 return .accessibility
             }
-            let route = await paste(text, transcript: transcript, into: target)
+            let route = await paste(text, transcript: transcript, into: target, refused: refused)
             log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
             return route
         }
@@ -70,8 +72,8 @@ enum TextInserter {
     /// Why the words can't be typed right now, if they can't: the cursor is in a password field, where they go
     /// nowhere, or it left `target`, and they go on the clipboard. Asked again after every wait, since the user can
     /// click elsewhere during one.
-    private static func check(_ target: Target, _ transcript: String) -> Route? {
-        if isSecure(Self.target()) { return .refused }
+    private static func check(_ target: Target, _ transcript: String, _ refused: () -> Bool) -> Route? {
+        if refused() || isSecure(Self.target()) { return .refused }
         guard stillFocused(target) else {
             copy(transcript.trimmingCharacters(in: .whitespacesAndNewlines))
             return .clipboard
@@ -172,13 +174,14 @@ enum TextInserter {
     // MARK: - Paste
 
     /// Presses ⌘V with `text` on the clipboard, then puts the clipboard back as it was.
-    @MainActor private static func paste(_ text: String, transcript: String, into target: Target) async -> Route {
+    @MainActor private static func paste(_ text: String, transcript: String, into target: Target,
+                                         refused: () -> Bool) async -> Route {
         // The shortcut's own modifiers would turn ⌘V into ⌃⌥⌘V; wait for them to be released.
         for _ in 0..<40 where !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty {
             try? await Task.sleep(nanoseconds: 25_000_000)
         }
         // That wait, and the one for Accessibility before it, is long enough to click into another field.
-        if let route = check(target, transcript) { return route }
+        if let route = check(target, transcript, refused) { return route }
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()

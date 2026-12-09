@@ -100,9 +100,9 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 ### DCT-005 · Password fields are refused
 
 - **Priority:** P0
-- **Type:** manual
-- **Covers:** `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/Dictation/DictationController.swift`
-- **Automated by:** none
+- **Type:** both
+- **Covers:** `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/Dictation/DictationController.swift`, `Sources/AmbientCore/Speech/Dictation.swift`
+- **Automated by:** `DictationSecureLatchTests`
 - **Needs:** the shared setup; any password field, for example a website's sign-in form
 
 **Steps**
@@ -121,6 +121,8 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - The orange microphone dot in the menu bar never appears: nothing was recorded.
 - Within a second of the click in step 4 the island shows the same note and listening stops. Nothing is typed in either
   field, and ⌘V pastes `before`: the sentence never reached the clipboard.
+- The same holds when the password field has the cursor only for a moment: repeat steps 3 and 4, but click straight back
+  into the ordinary field. Listening has stopped, and nothing is typed there.
 
 ### DCT-006 · If the cursor moved, the words go on the clipboard
 

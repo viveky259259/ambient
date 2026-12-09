@@ -26,6 +26,28 @@ import Testing
     }
 }
 
+@Suite struct DictationSecureLatchTests {
+    @Test func aBriefSecureIntervalIsRemembered() {
+        var latch = Dictation.SecureLatch()
+        let before = latch.observe(false)
+        let during = latch.observe(true)
+        // Back in an ordinary field by the time the words are ready: still refused.
+        let after = latch.observe(false)
+        #expect(!before)
+        #expect(during)
+        #expect(after)
+        #expect(latch.tripped)
+    }
+
+    @Test func aNewDictationStartsClean() {
+        var latch = Dictation.SecureLatch()
+        latch.observe(true)
+        latch = Dictation.SecureLatch()
+        let seen = latch.observe(false)
+        #expect(!seen)
+    }
+}
+
 @Suite struct DictationTextTests {
     @Test func nothingSaidTypesNothing() {
         #expect(Dictation.insertion("  \n", before: "a") == nil)

@@ -45,6 +45,24 @@ public enum Dictation {
         return " " + text
     }
 
+    /// Remembers that secure input came on at any point in a dictation, however briefly: macOS turns it on while a
+    /// password field has the cursor, and what was said then mustn't be typed anywhere, or reach the clipboard, even
+    /// once the cursor is back in an ordinary field.
+    public struct SecureLatch: Equatable, Sendable {
+        public private(set) var tripped = false
+
+        public init() {}
+
+        /// Takes one look at secure input, and says whether it has been on at this or any earlier look.
+        @discardableResult public mutating func observe(_ on: Bool) -> Bool {
+            if on { tripped = true }
+            return tripped
+        }
+    }
+
+    /// How often secure input is looked at while dictating. macOS doesn't say when it changes.
+    public static let secureCheckSeconds: TimeInterval = 0.1
+
     /// Below this the microphone gave silence, not a quiet room: a real one always has some noise.
     public static let silentPeak: Float = 0.004
 

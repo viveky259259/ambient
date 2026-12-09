@@ -36,6 +36,9 @@ final class DictationController: ObservableObject {
     private var peak: Float = 0
     private var limitTimer: Timer?
     private var secureTimer: Timer?
+    private var secure = Dictation.SecureLatch()
+    /// Whether macOS has secure input on. Replaced in tests.
+    var secureInput: () -> Bool = { TextInserter.isSecureInputOn }
     private static let passwordNotice = "Dictation is off in password fields"
     private var noticeWork: DispatchWorkItem?
 
@@ -128,12 +131,19 @@ final class DictationController: ObservableObject {
             self?.finish()
         }
         // A tap leaves it listening while you click around. Into a password field, what's been said is thrown away
-        // there and then: macOS turns secure input on for as long as one has the cursor.
-        secureTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self, self.isListening, TextInserter.isSecureInputOn else { return }
+        // there and then: macOS turns secure input on for as long as one has the cursor. It's looked at until the
+        // words are delivered, and once seen it's remembered, so a moment in a password field refuses them too.
+        secure = Dictation.SecureLatch()
+        secureTimer = Timer.scheduledTimer(withTimeInterval: Dictation.secureCheckSeconds, repeats: true) { [weak self] _ in
+            guard let self, self.sawSecureInput(), self.isListening else { return }
             self.cancel()
             self.show(Self.passwordNotice)
         }
+    }
+
+    /// Looks at secure input now, and says whether it has been on at any point in this dictation.
+    private func sawSecureInput() -> Bool {
+        secure.observe(secureInput())
     }
 
     /// Stops listening and types what was said.
@@ -149,10 +159,14 @@ final class DictationController: ObservableObject {
             let problem = recorder.recognitionError.map { String(describing: $0) } ?? "none"
             self.log.notice("dictation: \(seconds, format: .fixed(precision: 1)) s, peak level \(self.peak, format: .fixed(precision: 3)), \(text?.count ?? 0) characters, recognizer error: \(problem, privacy: .public)")
             guard let text, Dictation.insertion(text, before: nil) != nil else {
+                self.stopWatching()
                 return self.show(Dictation.nothingHeard(peak: self.peak, input: Self.inputName()))
             }
             Task { @MainActor [weak self] in
-                let route = await TextInserter.insert(text, into: target)
+                let route = await TextInserter.insert(text, into: target, refused: { [weak self] in
+                    self?.sawSecureInput() ?? true
+                })
+                self?.stopWatching()
                 guard let self, self.state == .finishing else { return }
                 switch route {
                 case .clipboard: self.show("The cursor moved, so it's on the clipboard. Press ⌘V to paste it.")
@@ -167,6 +181,7 @@ final class DictationController: ObservableObject {
     func cancel() {
         guard isListening, let recorder else { return }
         stopTimer()
+        stopWatching()
         level = 0
         self.recorder = nil
         target = nil
@@ -185,6 +200,10 @@ final class DictationController: ObservableObject {
     private func stopTimer() {
         limitTimer?.invalidate()
         limitTimer = nil
+    }
+
+    /// Stops looking at secure input: the words are delivered, or thrown away.
+    private func stopWatching() {
         secureTimer?.invalidate()
         secureTimer = nil
     }
