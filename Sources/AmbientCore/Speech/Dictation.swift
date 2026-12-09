@@ -69,17 +69,17 @@ public enum Dictation {
     }
 
     /// Whether `text`, which replaced the selection in `before`, is what changed the field to `now`. The field must
-    /// have grown by exactly the words, with the cursor right after them, and where the field can be read back, the
-    /// words must be what's there. `readBack` is the field's text from the old selection's start for the words'
-    /// length, when it can be read.
+    /// have grown by exactly the words, with the cursor right after them, and the words must read back from where
+    /// they were put. `readBack` is the field's text from the old selection's start for the words' length, or nil
+    /// for a field that can't be read, which is never proof.
     public static func typed(_ text: String, before: FieldState, now: FieldState, readBack: String?) -> Typed {
         guard now != before else { return .untouched }
         let added = text.utf16.count
         let grew = now.characters == before.characters - before.length + added
             && now.location == before.location + added && now.length == 0
         guard grew else { return .unclear }
-        if let readBack { return readBack == text ? .inserted : .unclear }
-        return .inserted
+        // Size and cursor alone could be a key the user typed, so a field that can't be read back proves nothing.
+        return readBack == text ? .inserted : .unclear
     }
 
     /// Remembers that secure input came on at any point in a dictation, however briefly: macOS turns it on while a

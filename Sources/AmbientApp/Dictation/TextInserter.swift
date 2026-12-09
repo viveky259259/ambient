@@ -115,9 +115,9 @@ enum TextInserter {
     }
 
     /// Replaces the selection (or the empty one at the cursor) and waits to see the words in the field. Many fields say
-    /// yes and do nothing, so only that counts: the field grew by them with the cursor right after, or they read back
-    /// from where they were put. The cursor moving or a key typed meanwhile isn't that. Without a way to see it, it
-    /// isn't tried, since pasting after a silent success would type the words twice.
+    /// yes and do nothing, so only that counts: the field grew by them with the cursor right after, and they read back
+    /// from where they were put (`Dictation.typed`). The cursor moving or a key typed meanwhile isn't that. A field that
+    /// changed without proving it gets the words on the clipboard, since pasting then could type them twice.
     @MainActor private static func insertThroughAccessibility(_ text: String,
                                                               into element: AXUIElement) async -> Dictation.Typed {
         var settable = DarwinBoolean(false)

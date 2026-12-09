@@ -32,8 +32,14 @@ import Testing
     @Test func theWordsAtTheCursorWithTheFieldThatMuchLonger() {
         let now = Dictation.FieldState(characters: 15, location: 9, length: 0)
         #expect(Dictation.typed("hello", before: before, now: now, readBack: "hello") == .inserted)
-        // A field that can't be read back is taken at its size and cursor.
-        #expect(Dictation.typed("hello", before: before, now: now, readBack: nil) == .inserted)
+    }
+
+    @Test func aFieldThatCantBeReadBackProvesNothing() {
+        // The right size and cursor could be a key the user typed into a field that ignored the words.
+        let now = Dictation.FieldState(characters: 15, location: 9, length: 0)
+        #expect(Dictation.typed("hello", before: before, now: now, readBack: nil) == .unclear)
+        let one = Dictation.FieldState(characters: 11, location: 5, length: 0)
+        #expect(Dictation.typed("a", before: before, now: one, readBack: nil) == .unclear)
     }
 
     @Test func aSelectionIsReplaced() {
