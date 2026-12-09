@@ -121,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dictation.isRecordingElsewhere = { [weak self] in self?.voiceSync.outgoing != nil }
         dictation.onWillListen = { [weak self] in if self?.speech.isActive == true { self?.speech.stop() } }
         dictation.shortcutName = { [weak self] in self?.dictationShortcuts.shortcut.display ?? Shortcut.controlOptionD.display }
+        TextInserter.onClipboardRestored = { [weak self] in self?.voiceSync.clipboardRestored() }
         dictationShortcuts.onPress = { [weak self] in self?.dictation.keyDown() }
         dictationShortcuts.onRelease = { [weak self] held in self?.dictation.keyUp(held: held) }
         dictationShortcuts.start()

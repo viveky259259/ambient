@@ -69,6 +69,7 @@ struct IslandView: View {
         case .permission:
             VStack(spacing: 0) {
                 Color.clear.frame(height: model.geometry.notchHeight)
+                if let dictation = model.dictation, dictation.state != .idle { DictationRow(dictation: dictation) }
                 if let entry = model.permission {
                     PermissionCard(entry: entry, count: model.permissionCount,
                                    onAnswer: { model.onAnswer(entry.ask.id, $0) },

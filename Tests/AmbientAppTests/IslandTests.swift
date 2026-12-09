@@ -21,6 +21,14 @@ private let geometry = IslandGeometry(screenFrame: CGRect(x: 0, y: 0, width: 151
         #expect(vm.size(for: .expanded) == CGSize(width: 440, height: 32 + 12 + 52 + 44))
     }
 
+    @Test func aPromptMakesRoomForDictationsRow() throws {
+        let dictation = DictationController(prefs: try AppSandbox().preferences())
+        let vm = IslandViewModel(geometry: geometry, dictation: dictation)
+        let alone = vm.size(for: .permission("p"))
+        dictation.show("Didn't catch that")
+        #expect(vm.size(for: .permission("p")) == CGSize(width: alone.width, height: alone.height + 48))
+    }
+
     @Test func aWideNotchKeepsTheCollapsedWidth() {
         let wide = IslandGeometry(screenFrame: geometry.screenFrame, hasNotch: true, notchWidth: 500, notchHeight: 32,
                                   centerX: 756)

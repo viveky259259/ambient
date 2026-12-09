@@ -74,6 +74,8 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - After step 2 the sentence is in the message box once, not twice.
 - Console shows `via paste` for it.
 - Step 3 pastes `before`: the clipboard is back as it was.
+- With *Share the clipboard* on for a paired Mac, `before` copied before it was turned on does not arrive there: putting
+  the clipboard back isn't a new copy.
 - After step 4 the sentence is at the shell prompt, not run.
 
 ### DCT-004 · A space joins the words to what's before the cursor
@@ -107,13 +109,18 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 1. Click into a password field.
 2. Hold ⌃⌥D, say a word, let go.
+3. Copy the word `before` in any app. Click into an ordinary text field, tap ⌃⌥D so it keeps listening, and say a
+   sentence.
+4. Still listening, click into the password field. Then press ⌘V in an ordinary field.
 
 **Expected**
 
-- A short *Tink* sounds and the island shows a struck-through microphone and *Dictation is off in password fields* for
-  about five seconds.
+- After step 2 a short *Tink* sounds and the island shows a struck-through microphone and *Dictation is off in password
+  fields* for about five seconds.
 - Nothing is typed in the field, and the clipboard is unchanged.
 - The orange microphone dot in the menu bar never appears: nothing was recorded.
+- Within a second of the click in step 4 the island shows the same note and listening stops. Nothing is typed in either
+  field, and ⌘V pastes `before`: the sentence never reached the clipboard.
 
 ### DCT-006 · If the cursor moved, the words go on the clipboard
 
@@ -135,6 +142,8 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - After step 3 nothing is typed in either app, and the island shows *The cursor moved, so it's on the clipboard. Press ⌘V
   to paste it.*
 - Step 4 pastes the sentence.
+- The same happens when the click into the other field comes just after step 3's press, while the island shows
+  *Typing…*.
 
 ### DCT-007 · ✕ in the island throws the words away
 
@@ -232,6 +241,26 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 **Expected**
 
-- After step 1 the voice keeps recording, and when it ends the island shows *Send or cancel the voice you're recording
-  first*. Nothing is dictated.
+- Right after the ⌃⌥D press in step 1 the island shows *Send or cancel the voice you're recording first* for about five
+  seconds, then the voice's card again. The voice keeps recording throughout, and nothing is dictated.
 - In step 2 reading aloud stops as dictation starts, so what was being read isn't typed.
+
+### DCT-012 · A permission prompt leaves dictation's ✕ in reach
+
+- **Priority:** P2
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/Island/IslandView.swift`, `Sources/AmbientApp/Island/IslandViewModel.swift`, `Sources/AmbientApp/Dictation/DictationRow.swift`
+- **Automated by:** `IslandViewModelTests`
+- **Needs:** the shared setup; Claude Code connected, with permission prompts answered from the island
+
+**Steps**
+
+1. Click into the TextEdit document and tap ⌃⌥D so it keeps listening.
+2. In a Claude Code session in another window, have it ask permission, for example to run `rm -rf build`. Click back
+   into TextEdit.
+3. Click ✕ in the dictation row.
+
+**Expected**
+
+- After step 2 the island shows the dictation row, with its level meter and ✕, above the permission prompt.
+- After step 3 the row goes away, the prompt stays, and nothing is typed.

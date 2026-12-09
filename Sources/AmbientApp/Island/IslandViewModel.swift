@@ -89,7 +89,9 @@ final class IslandViewModel: ObservableObject {
         case .voiceIncoming: return CGSize(width: collapsed, height: h)
         case .permission:
             let hintLines = permission?.ask.hintLines ?? 1
-            return CGSize(width: max(collapsed, 440), height: h + 100 + CGFloat(hintLines) * 15)
+            // Dictation's row stays above the prompt, so what's being said can still be thrown away.
+            let dictating: CGFloat = dictation.map { $0.state == .idle ? 0 : 48 } ?? 0
+            return CGSize(width: max(collapsed, 440), height: h + 100 + CGFloat(hintLines) * 15 + dictating)
         case .expanded:
             let rows = CGFloat(min(max(1, listed.count), Self.maxAllRows))
             return CGSize(width: max(collapsed, 440), height: h + 12 + rows * 52 + 44)

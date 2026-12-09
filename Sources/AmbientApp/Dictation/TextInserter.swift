@@ -13,9 +13,17 @@ enum TextInserter {
         let pid: pid_t?
     }
 
+    /// Where the words went.
     enum Route: String {
         case accessibility, paste
+        /// The cursor had left the field they were for, so they're on the clipboard for the user to paste.
+        case clipboard
+        /// The cursor is in a password field now: they went nowhere.
+        case refused
     }
+
+    /// Called after the clipboard is put back as it was, which looks like a new copy to anything watching it.
+    static var onClipboardRestored: () -> Void = {}
 
     private static let log = Logger(subsystem: "com.viveky259259.Ambient", category: "dictation")
 
@@ -23,9 +31,12 @@ enum TextInserter {
         Target(element: focusedElement(), pid: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     }
 
+    /// macOS has secure input on, as it does while a password field has the cursor.
+    static var isSecureInputOn: Bool { IsSecureEventInputEnabled() }
+
     /// A password field, where nothing should be dictated or left on the clipboard.
     static func isSecure(_ target: Target) -> Bool {
-        if IsSecureEventInputEnabled() { return true }
+        if isSecureInputOn { return true }
         guard let element = target.element else { return false }
         return string(element, kAXSubroleAttribute) == (kAXSecureTextFieldSubrole as String)
     }
@@ -38,18 +49,34 @@ enum TextInserter {
         return CFEqual(was, current)
     }
 
-    /// Types `transcript` at the cursor. Nil when there was nothing to type.
-    @MainActor static func insert(_ transcript: String) async -> Route? {
-        let element = focusedElement()
-        guard let text = Dictation.insertion(transcript, before: element.flatMap(characterBeforeCursor)) else { return nil }
-        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-        if let element, await insertThroughAccessibility(text, into: element) {
-            log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
-            return .accessibility
+    /// Types `transcript` at the cursor, as long as it's still in `target`, the field it was dictated for. Nil when
+    /// there was nothing to type.
+    @MainActor static func insert(_ transcript: String, into target: Target) async -> Route? {
+        guard let route = check(target, transcript) else {
+            let element = focusedElement()
+            guard let text = Dictation.insertion(transcript, before: element.flatMap(characterBeforeCursor)) else { return nil }
+            let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+            if let element, await insertThroughAccessibility(text, into: element) {
+                log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
+                return .accessibility
+            }
+            let route = await paste(text, transcript: transcript, into: target)
+            log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
+            return route
         }
-        await paste(text)
-        log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via paste")
-        return .paste
+        return route
+    }
+
+    /// Why the words can't be typed right now, if they can't: the cursor is in a password field, where they go
+    /// nowhere, or it left `target`, and they go on the clipboard. Asked again after every wait, since the user can
+    /// click elsewhere during one.
+    private static func check(_ target: Target, _ transcript: String) -> Route? {
+        if isSecure(Self.target()) { return .refused }
+        guard stillFocused(target) else {
+            copy(transcript.trimmingCharacters(in: .whitespacesAndNewlines))
+            return .clipboard
+        }
+        return nil
     }
 
     /// Puts `text` on the clipboard for the user to paste, when it can't be typed for them.
@@ -75,9 +102,10 @@ enum TextInserter {
         return (focused as! AXUIElement)
     }
 
-    /// Replaces the selection (or the empty one at the cursor) and waits to see the field change. Many fields say yes
-    /// and do nothing, so only a change counts; without a way to see one, it isn't tried, since pasting after a silent
-    /// success would type the words twice.
+    /// Replaces the selection (or the empty one at the cursor) and waits to see the words in the field. Many fields say
+    /// yes and do nothing, so only that counts: the field grew by them with the cursor right after, or they read back
+    /// from where they were put. The cursor moving or a key typed meanwhile isn't that. Without a way to see it, it
+    /// isn't tried, since pasting after a silent success would type the words twice.
     @MainActor private static func insertThroughAccessibility(_ text: String, into element: AXUIElement) async -> Bool {
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
@@ -85,11 +113,25 @@ enum TextInserter {
         guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
             return false
         }
+        let added = text.utf16.count
         for _ in 0..<8 {
-            if let now = fingerprint(element), now != before { return true }
+            if let now = fingerprint(element), now != before {
+                if now.characters == before.characters - before.length + added, now.location == before.location + added,
+                   now.length == 0 { return true }
+                if string(element, from: before.location, length: added) == text { return true }
+            }
             try? await Task.sleep(nanoseconds: 25_000_000)
         }
         return false
+    }
+
+    private static func string(_ element: AXUIElement, from location: Int, length: Int) -> String? {
+        var range = CFRange(location: location, length: length)
+        guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
+                                                         parameter, &value) == .success else { return nil }
+        return value as? String
     }
 
     private struct Fingerprint: Equatable {
@@ -118,12 +160,7 @@ enum TextInserter {
     /// The character just before the cursor, asked for by itself: a long document's whole text is never read.
     private static func characterBeforeCursor(_ element: AXUIElement) -> Character? {
         guard let range = selectedRange(element), range.location > 0 else { return nil }
-        var one = CFRange(location: range.location - 1, length: 1)
-        guard let parameter = AXValueCreate(.cfRange, &one) else { return nil }
-        var value: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
-                                                         parameter, &value) == .success else { return nil }
-        return (value as? String)?.last
+        return string(element, from: range.location - 1, length: 1)?.last
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {
@@ -135,11 +172,13 @@ enum TextInserter {
     // MARK: - Paste
 
     /// Presses ⌘V with `text` on the clipboard, then puts the clipboard back as it was.
-    @MainActor private static func paste(_ text: String) async {
+    @MainActor private static func paste(_ text: String, transcript: String, into target: Target) async -> Route {
         // The shortcut's own modifiers would turn ⌘V into ⌃⌥⌘V; wait for them to be released.
         for _ in 0..<40 where !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty {
             try? await Task.sleep(nanoseconds: 25_000_000)
         }
+        // That wait, and the one for Accessibility before it, is long enough to click into another field.
+        if let route = check(target, transcript) { return route }
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
@@ -165,8 +204,10 @@ enum TextInserter {
         // The app reads the clipboard when it gets round to the key, so it stays ours for a moment.
         try? await Task.sleep(nanoseconds: 400_000_000)
         // Something copied meanwhile is newer than what was saved, and stays.
-        guard board.changeCount == ours else { return }
+        guard board.changeCount == ours else { return .paste }
         board.clearContents()
         if !saved.isEmpty { board.writeObjects(saved) }
+        onClipboardRestored()
+        return .paste
     }
 }

@@ -149,7 +149,11 @@ final class IslandController {
         // Whether it's idle picks the presentation; the row follows the words and the level itself.
         dictation.$state.map { $0 != .idle }.removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refresh() }
+            .sink { [weak self] _ in
+                // The prompt's card makes room for dictation's row, so its size follows this too.
+                self?.viewModel.objectWillChange.send()
+                self?.refresh()
+            }
             .store(in: &cancellables)
         prefs.objectWillChange
             .receive(on: DispatchQueue.main)

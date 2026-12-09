@@ -35,6 +35,8 @@ final class DictationController: ObservableObject {
     /// The loudest the microphone got while listening: nothing at all means it gave no sound, not that nobody spoke.
     private var peak: Float = 0
     private var limitTimer: Timer?
+    private var secureTimer: Timer?
+    private static let passwordNotice = "Dictation is off in password fields"
     private var noticeWork: DispatchWorkItem?
 
     init(prefs: Preferences) {
@@ -75,7 +77,7 @@ final class DictationController: ObservableObject {
         let target = TextInserter.target()
         guard !TextInserter.isSecure(target) else {
             NSSound(named: "Tink")?.play()
-            return show("Dictation is off in password fields")
+            return show(Self.passwordNotice)
         }
         guard VoiceRecorder.recognizer() != nil else {
             return show("Dictation needs speech recognition on this Mac. Turn on Dictation in System Settings › Keyboard.")
@@ -125,6 +127,13 @@ final class DictationController: ObservableObject {
         limitTimer = Timer.scheduledTimer(withTimeInterval: Dictation.maxSeconds, repeats: false) { [weak self] _ in
             self?.finish()
         }
+        // A tap leaves it listening while you click around. Into a password field, what's been said is thrown away
+        // there and then: macOS turns secure input on for as long as one has the cursor.
+        secureTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self, self.isListening, TextInserter.isSecureInputOn else { return }
+            self.cancel()
+            self.show(Self.passwordNotice)
+        }
     }
 
     /// Stops listening and types what was said.
@@ -142,13 +151,14 @@ final class DictationController: ObservableObject {
             guard let text, Dictation.insertion(text, before: nil) != nil else {
                 return self.show(Dictation.nothingHeard(peak: self.peak, input: Self.inputName()))
             }
-            guard TextInserter.stillFocused(target) else {
-                TextInserter.copy(text)
-                return self.show("The cursor moved, so it's on the clipboard. Press ⌘V to paste it.")
-            }
             Task { @MainActor [weak self] in
-                _ = await TextInserter.insert(text)
-                if self?.state == .finishing { self?.state = .idle }
+                let route = await TextInserter.insert(text, into: target)
+                guard let self, self.state == .finishing else { return }
+                switch route {
+                case .clipboard: self.show("The cursor moved, so it's on the clipboard. Press ⌘V to paste it.")
+                case .refused: self.show(Self.passwordNotice)
+                default: self.state = .idle
+                }
             }
         }
     }
@@ -175,11 +185,14 @@ final class DictationController: ObservableObject {
     private func stopTimer() {
         limitTimer?.invalidate()
         limitTimer = nil
+        secureTimer?.invalidate()
+        secureTimer = nil
     }
 
     // MARK: - Notices
 
-    private func show(_ message: String) {
+    /// Shows `message` in the island for a few seconds.
+    func show(_ message: String) {
         log.notice("dictation: \(message, privacy: .public)")
         let shown = State.notice(message)
         state = shown
