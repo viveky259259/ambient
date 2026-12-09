@@ -45,6 +45,43 @@ public enum Dictation {
         return " " + text
     }
 
+    /// What Accessibility says of a text field: how long its text is, and where the selection is.
+    public struct FieldState: Equatable, Sendable {
+        public var characters: Int
+        public var location: Int
+        public var length: Int
+
+        public init(characters: Int, location: Int, length: Int) {
+            self.characters = characters
+            self.location = location
+            self.length = length
+        }
+    }
+
+    public enum Typed: Equatable, Sendable {
+        /// The words are in the field.
+        case inserted
+        /// The field is as it was: it took the request and did nothing, so pasting is safe.
+        case untouched
+        /// The field changed, but not provably by the words: the user may have typed or clicked meanwhile. Pasting
+        /// could type them twice, so they're offered on the clipboard instead.
+        case unclear
+    }
+
+    /// Whether `text`, which replaced the selection in `before`, is what changed the field to `now`. The field must
+    /// have grown by exactly the words, with the cursor right after them, and where the field can be read back, the
+    /// words must be what's there. `readBack` is the field's text from the old selection's start for the words'
+    /// length, when it can be read.
+    public static func typed(_ text: String, before: FieldState, now: FieldState, readBack: String?) -> Typed {
+        guard now != before else { return .untouched }
+        let added = text.utf16.count
+        let grew = now.characters == before.characters - before.length + added
+            && now.location == before.location + added && now.length == 0
+        guard grew else { return .unclear }
+        if let readBack { return readBack == text ? .inserted : .unclear }
+        return .inserted
+    }
+
     /// Remembers that secure input came on at any point in a dictation, however briefly: macOS turns it on while a
     /// password field has the cursor, and what was said then mustn't be typed anywhere, or reach the clipboard, even
     /// once the cursor is back in an ordinary field.

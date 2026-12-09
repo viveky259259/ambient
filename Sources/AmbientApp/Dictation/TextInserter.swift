@@ -18,6 +18,9 @@ enum TextInserter {
         case accessibility, paste
         /// The cursor had left the field they were for, so they're on the clipboard for the user to paste.
         case clipboard
+        /// The field changed as they were typed, but not provably by them, so they're on the clipboard in case
+        /// they're missing: pasting could have typed them twice.
+        case unverified
         /// The cursor is in a password field now: they went nowhere.
         case refused
     }
@@ -58,9 +61,16 @@ enum TextInserter {
             let element = focusedElement()
             guard let text = Dictation.insertion(transcript, before: element.flatMap(characterBeforeCursor)) else { return nil }
             let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
-            if let element, await insertThroughAccessibility(text, into: element) {
+            switch element == nil ? .untouched : await insertThroughAccessibility(text, into: element!) {
+            case .inserted:
                 log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via Accessibility")
                 return .accessibility
+            case .unclear:
+                copy(text)
+                log.notice("dictation: \(text.count) characters for \(app, privacy: .public) left on the clipboard, unverified")
+                return .unverified
+            case .untouched:
+                break
             }
             let route = await paste(text, transcript: transcript, into: target, refused: refused)
             log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
@@ -108,23 +118,24 @@ enum TextInserter {
     /// yes and do nothing, so only that counts: the field grew by them with the cursor right after, or they read back
     /// from where they were put. The cursor moving or a key typed meanwhile isn't that. Without a way to see it, it
     /// isn't tried, since pasting after a silent success would type the words twice.
-    @MainActor private static func insertThroughAccessibility(_ text: String, into element: AXUIElement) async -> Bool {
+    @MainActor private static func insertThroughAccessibility(_ text: String,
+                                                              into element: AXUIElement) async -> Dictation.Typed {
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
-              settable.boolValue, let before = fingerprint(element) else { return false }
+              settable.boolValue, let before = fingerprint(element) else { return .untouched }
         guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
-            return false
+            return .untouched
         }
-        let added = text.utf16.count
+        var outcome = Dictation.Typed.untouched
         for _ in 0..<8 {
-            if let now = fingerprint(element), now != before {
-                if now.characters == before.characters - before.length + added, now.location == before.location + added,
-                   now.length == 0 { return true }
-                if string(element, from: before.location, length: added) == text { return true }
+            if let now = fingerprint(element) {
+                let readBack = string(element, from: before.location, length: text.utf16.count)
+                outcome = Dictation.typed(text, before: before, now: now, readBack: readBack)
+                if outcome == .inserted { return .inserted }
             }
             try? await Task.sleep(nanoseconds: 25_000_000)
         }
-        return false
+        return outcome
     }
 
     private static func string(_ element: AXUIElement, from location: Int, length: Int) -> String? {
@@ -136,17 +147,11 @@ enum TextInserter {
         return value as? String
     }
 
-    private struct Fingerprint: Equatable {
-        let characters: Int
-        let location: Int
-        let length: Int
-    }
-
-    private static func fingerprint(_ element: AXUIElement) -> Fingerprint? {
+    private static func fingerprint(_ element: AXUIElement) -> Dictation.FieldState? {
         var count: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &count) == .success,
               let characters = count as? Int, let range = selectedRange(element) else { return nil }
-        return Fingerprint(characters: characters, location: range.location, length: range.length)
+        return Dictation.FieldState(characters: characters, location: range.location, length: range.length)
     }
 
     private static func selectedRange(_ element: AXUIElement) -> CFRange? {

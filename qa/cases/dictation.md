@@ -74,8 +74,6 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - After step 2 the sentence is in the message box once, not twice.
 - Console shows `via paste` for it.
 - Step 3 pastes `before`: the clipboard is back as it was.
-- With *Share the clipboard* on for a paired Mac, `before` copied before it was turned on does not arrive there: putting
-  the clipboard back isn't a new copy.
 - After step 4 the sentence is at the shell prompt, not run.
 
 ### DCT-004 · A space joins the words to what's before the cursor
@@ -266,3 +264,26 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 - After step 2 the island shows the dictation row, with its level meter and ✕, above the permission prompt.
 - After step 3 the row goes away, the prompt stays, and nothing is typed.
+
+### DCT-013 · Putting the clipboard back after a paste isn't shared as a new copy
+
+- **Priority:** P1
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/VoiceSync/VoiceSyncController.swift`
+- **Automated by:** none
+- **Needs:** the shared setup; a second Mac paired both ways and connected, with Ambient running on it; Claude's desktop app or a browser
+
+**Steps**
+
+1. On this Mac, turn *Settings › Voice & Sound › Voice Sync › Share the clipboard* off.
+2. Copy the words `local only` in any app.
+3. Turn *Share the clipboard* on.
+4. Click into the message box of Claude's desktop app (or a text field on a web page), hold ⌃⌥D, say a sentence, let go.
+5. Wait five seconds. On the other Mac, click into a text field and press ⌘V.
+6. On this Mac, copy the word `shared`. Wait five seconds, and press ⌘V on the other Mac again.
+
+**Expected**
+
+- After step 4 the sentence is in the message box, and the console shows `via paste`.
+- Step 5 pastes whatever the other Mac's clipboard held before: neither `local only` nor the dictated sentence arrived.
+- Step 6 pastes `shared`: sharing itself still works.

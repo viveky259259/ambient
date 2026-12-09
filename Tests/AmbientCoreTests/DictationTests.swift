@@ -26,6 +26,39 @@ import Testing
     }
 }
 
+@Suite struct DictationTypedTests {
+    private let before = Dictation.FieldState(characters: 10, location: 4, length: 0)
+
+    @Test func theWordsAtTheCursorWithTheFieldThatMuchLonger() {
+        let now = Dictation.FieldState(characters: 15, location: 9, length: 0)
+        #expect(Dictation.typed("hello", before: before, now: now, readBack: "hello") == .inserted)
+        // A field that can't be read back is taken at its size and cursor.
+        #expect(Dictation.typed("hello", before: before, now: now, readBack: nil) == .inserted)
+    }
+
+    @Test func aSelectionIsReplaced() {
+        let selected = Dictation.FieldState(characters: 10, location: 4, length: 3)
+        let now = Dictation.FieldState(characters: 12, location: 9, length: 0)
+        #expect(Dictation.typed("hello", before: selected, now: now, readBack: "hello") == .inserted)
+    }
+
+    @Test func aFieldThatDidNothingIsSafeToPasteInto() {
+        #expect(Dictation.typed("hello", before: before, now: before, readBack: nil) == .untouched)
+    }
+
+    @Test func aKeyTypedMeanwhileIsNotTheWords() {
+        // One character dictated, the field ignored it, and the user typed another: same size, same cursor.
+        let now = Dictation.FieldState(characters: 11, location: 5, length: 0)
+        #expect(Dictation.typed("a", before: before, now: now, readBack: "x") == .unclear)
+    }
+
+    @Test func aMovedCursorOverTheSameWordsIsNotTheWords() {
+        // The words were already in the field, and the cursor only moved: nothing grew.
+        let now = Dictation.FieldState(characters: 10, location: 9, length: 0)
+        #expect(Dictation.typed("hello", before: before, now: now, readBack: "hello") == .unclear)
+    }
+}
+
 @Suite struct DictationSecureLatchTests {
     @Test func aBriefSecureIntervalIsRemembered() {
         var latch = Dictation.SecureLatch()

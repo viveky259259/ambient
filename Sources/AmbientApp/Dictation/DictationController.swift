@@ -170,6 +170,7 @@ final class DictationController: ObservableObject {
                 guard let self, self.state == .finishing else { return }
                 switch route {
                 case .clipboard: self.show("The cursor moved, so it's on the clipboard. Press ⌘V to paste it.")
+                case .unverified: self.show("Couldn't tell if that was typed. It's on the clipboard: press ⌘V if it's missing.")
                 case .refused: self.show(Self.passwordNotice)
                 default: self.state = .idle
                 }
