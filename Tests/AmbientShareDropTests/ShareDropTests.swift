@@ -35,15 +35,15 @@ import Testing
         #expect(try String(contentsOf: drop.url(of: "photo 2.jpg"), encoding: .utf8) == "two")
     }
 
-    @Test func aDraftStaysUnderItsLimits() throws {
+    @Test func aDraftTakesAFileOfAnySize() throws {
         var draft = try ShareDrop.Draft(home: home)
         let big = home.appendingPathComponent("big")
         FileManager.default.createFile(atPath: big.path, contents: nil)
         let handle = try FileHandle(forWritingTo: big)
-        try handle.truncate(atOffset: UInt64(ShareDrop.maxBytes + 1))
+        try handle.truncate(atOffset: 3 << 30)  // 3 GB, sparse
         try handle.close()
-        #expect(throws: ShareDropError.tooBig) { try draft.add(big, name: "big") }
-        #expect(draft.files.isEmpty)
+        #expect(try draft.add(big, name: "big") == "big")
+        #expect(draft.bytes == 3 << 30)
     }
 
     @Test func aLinkInADropIsBroken() throws {

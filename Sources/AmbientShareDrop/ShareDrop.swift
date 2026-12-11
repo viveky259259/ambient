@@ -17,8 +17,6 @@ public enum ShareDrop {
     public static let extensionID = "com.viveky259259.Ambient.share"
     /// The app's, which the extension opens when it isn't running.
     public static let appID = "com.viveky259259.Ambient"
-    /// All the files of one share together. The outbox they wait in keeps 40 MB, as base64.
-    public static let maxBytes = 20 << 20
     /// Files one share may have.
     public static let maxFiles = 20
     public static let manifestName = "share.json"
@@ -125,12 +123,12 @@ public enum ShareDrop {
                                                     attributes: [.posixPermissions: 0o700])
         }
 
-        /// Copies a file into the share under a name of its own, `name` when it's free. Returns the name it got.
+        /// Copies a file into the share under a name of its own, `name` when it's free. Returns the name it got. Any size:
+        /// the copy is a clone where the disk can make one.
         @discardableResult
         public mutating func add(_ source: URL, name: String) throws -> String {
             let size = (try source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard files.count < maxFiles else { throw ShareDropError.tooMany }
-            guard bytes + size <= maxBytes else { throw ShareDropError.tooBig }
             let unique = Self.unique(ShareDrop.safeName(name), taken: Set(files))
             try FileManager.default.copyItem(at: source, to: folder.appendingPathComponent(unique))
             files.append(unique)
@@ -249,12 +247,10 @@ public enum ShareDrop {
 }
 
 public enum ShareDropError: Error, Equatable, LocalizedError {
-    case tooBig
     case tooMany
 
     public var errorDescription: String? {
         switch self {
-        case .tooBig: "Ambient sends up to \(ShareDrop.maxBytes >> 20) MB at a time."
         case .tooMany: "Ambient sends up to \(ShareDrop.maxFiles) files at a time."
         }
     }

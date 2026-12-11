@@ -18,7 +18,7 @@ public struct VoiceArrival: Equatable, Sendable {
     }
 }
 
-/// A file another Mac shared with this one, whole.
+/// A file another Mac shared with this one, whole, on disk: the receiver moves it where it belongs, or deletes it.
 public struct FileArrival: Equatable, Sendable {
     public let id: String
     public let machine: MachineRef
@@ -26,14 +26,15 @@ public struct FileArrival: Equatable, Sendable {
     public let sentAt: Date
     /// As `VoiceLine.fileName` leaves it: one path component that isn't hidden.
     public let name: String
-    public let data: Data
+    /// Where its bytes are: a file of the inbox's own, which is the receiver's from now on.
+    public let url: URL
 
-    public init(id: String, machine: MachineRef, sentAt: Date, name: String, data: Data) {
+    public init(id: String, machine: MachineRef, sentAt: Date, name: String, url: URL) {
         self.id = id
         self.machine = machine
         self.sentAt = sentAt
         self.name = name
-        self.data = data
+        self.url = url
     }
 }
 
@@ -64,7 +65,8 @@ public enum VoiceInboxEvent: Equatable, Sendable {
     case file(FileArrival)
 }
 
-/// Puts one machine's voices together from their lines, as `RemoteIngest` does for events: no I/O beyond the audit log.
+/// Puts one machine's voices together from their lines, as `RemoteIngest` does for events: no I/O beyond the audit log
+/// and the files it writes to `spool` as they come in.
 /// It decides what's a duplicate, what's too much and how far the stream can safely resume from. Not thread-safe: the
 /// link owns it.
 public final class VoiceInbox {
@@ -74,7 +76,8 @@ public final class VoiceInbox {
         public var maxBytes = 4 << 20
         /// Voices and files a machine may have going at once.
         public var maxInFlight = 2
-        public var maxFileBytes = VoiceLine.maxFileBytes
+        /// Bytes a file may have. Any, by default: it goes to disk as it comes, not into memory.
+        public var maxFileBytes = Int64.max
         /// A voice that hears nothing for this long on a live link has lost its sender.
         public var silence: TimeInterval = 120
 
@@ -98,9 +101,12 @@ public final class VoiceInbox {
         let start: Int64
         let sentAt: Date
         let name: String
-        let bytes: Int
+        let bytes: Int64
+        /// Where it's written as it comes, and how much is there.
+        let url: URL
+        let handle: FileHandle
+        var written: Int64 = 0
         var nextChunk = 0
-        var data = Data()
         var heardAt: Date
     }
 
@@ -117,9 +123,16 @@ public final class VoiceInbox {
     /// Finished, cancelled or refused: never assembled again.
     private var done: Set<String>
     private var throttle: RemoteAuditThrottle
+    /// Where files are written as they come in: this inbox's own folder, emptied when it's made, since anything left
+    /// there was cut off and comes again whole.
+    public let spool: URL
 
     public init(machine: MachineRef, hub: String, cursor: VoiceCursor, known: Set<String> = [], limits: Limits = Limits(),
-                audit: RemoteAudit? = nil) {
+                audit: RemoteAudit? = nil, spool: URL? = nil) {
+        self.spool = spool ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("AmbientFiles", isDirectory: true)
+            .appendingPathComponent(Self.folderName(machine: machine.id, hub: hub), isDirectory: true)
+        try? FileManager.default.removeItem(at: self.spool)
         self.machine = machine
         self.hub = hub
         self.limits = limits
@@ -134,7 +147,7 @@ public final class VoiceInbox {
     public func beginConnection() {
         seen = cursor
         pending = [:]
-        files = [:]
+        dropFiles()
     }
 
     /// The connection is gone: what was coming in is cut off, and comes back whole with the replay.
@@ -142,7 +155,7 @@ public final class VoiceInbox {
         throttle.flush(now: now)
         let cut = (pending.keys.sorted() + files.keys.sorted()).map { VoiceInboxEvent.ended(id: $0) }
         pending = [:]
-        files = [:]
+        dropFiles()
         seen = cursor
         return cut
     }
@@ -159,7 +172,7 @@ public final class VoiceInbox {
             cursor = 0
             seen = 0
             pending = [:]
-            files = [:]
+            dropFiles()
             self.epoch = epoch
         } else if let epoch {
             self.epoch = epoch
@@ -181,8 +194,14 @@ public final class VoiceInbox {
         if case let .file(at, name, bytes) = line.part {
             guard pending[id] == nil, files[id] == nil else { return refuse(id, "fileRestart", now: now) }
             guard pending.count + files.count < limits.maxInFlight else { return refuse(id, "fileBusy", now: now) }
-            guard bytes <= limits.maxFileBytes else { return refuse(id, "fileSize", now: now) }
-            files[id] = PendingFile(start: line.vseq, sentAt: min(at, now), name: name, bytes: bytes, heardAt: now)
+            guard Int64(bytes) <= limits.maxFileBytes else { return refuse(id, "fileSize", now: now) }
+            let url = spool.appendingPathComponent(id)
+            guard (try? FileManager.default.createDirectory(at: spool, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])) != nil,
+                  FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+                  let handle = try? FileHandle(forWritingTo: url) else { return refuse(id, "fileWrite", now: now) }
+            files[id] = PendingFile(start: line.vseq, sentAt: min(at, now), name: name, bytes: Int64(bytes), url: url,
+                                    handle: handle, heardAt: now)
             return []
         }
         if files[id] != nil { return receiveFile(line, now: now) }
@@ -249,18 +268,21 @@ public final class VoiceInbox {
         switch line.part {
         case let .chunk(n, data):
             guard n == file.nextChunk else { return refuse(id, "fileOrder", now: now) }
-            guard file.data.count + data.count <= file.bytes else { return refuse(id, "fileSize", now: now) }
+            guard file.written + Int64(data.count) <= file.bytes else { return refuse(id, "fileSize", now: now) }
+            // A disk that's full refuses the file, as a bad line does; the next launch can take it again.
+            guard (try? file.handle.write(contentsOf: data)) != nil else { return refuse(id, "fileWrite", now: now) }
             file.nextChunk += 1
-            file.data.append(data)
+            file.written += Int64(data.count)
             files[id] = file
             return []
         case .end:
+            guard file.written == file.bytes else { return refuse(id, "fileShort", now: now) }
+            guard (try? file.handle.close()) != nil else { return refuse(id, "fileWrite", now: now) }
             files[id] = nil
             done.insert(id)
-            guard file.data.count == file.bytes else { return refuse(id, "fileShort", now: now) }
-            return [.file(FileArrival(id: id, machine: machine, sentAt: file.sentAt, name: file.name, data: file.data))]
+            return [.file(FileArrival(id: id, machine: machine, sentAt: file.sentAt, name: file.name, url: file.url))]
         case .cancel:
-            files[id] = nil
+            dropFile(id)
             done.insert(id)
             return [.ended(id: id)]
         case .start, .audio, .text, .note, .clip, .file:
@@ -274,7 +296,7 @@ public final class VoiceInbox {
             + files.filter { now.timeIntervalSince($0.value.heardAt) > limits.silence }.keys.sorted())
         guard !quiet.isEmpty else { return [] }
         for id in quiet {
-            files[id] = nil
+            dropFile(id)
             pending[id] = nil
             done.insert(id)
             throttle.record(.rejected, machine: machine.id, detail: "voiceSilent", now: now)
@@ -285,10 +307,29 @@ public final class VoiceInbox {
 
     private func refuse(_ id: String, _ code: String, now: Date) -> [VoiceInboxEvent] {
         pending[id] = nil
-        files[id] = nil
+        dropFile(id)
         done.insert(id)
         throttle.record(.rejected, machine: machine.id, detail: code, now: now)
         return [.ended(id: id)]
+    }
+
+    /// One path component for the spool: the machine's id with nothing but letters, digits, `-` and `_`, then the hub's.
+    static func folderName(machine: String, hub: String) -> String {
+        let safe = String(machine.unicodeScalars.map { scalar -> Character in
+            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_") ? Character(scalar) : "_"
+        })
+        return "\(safe.prefix(64))-\(hub)"
+    }
+
+    /// Forgets a file that's coming in, and what of it was written.
+    private func dropFile(_ id: String) {
+        guard let file = files.removeValue(forKey: id) else { return }
+        try? file.handle.close()
+        try? FileManager.default.removeItem(at: file.url)
+    }
+
+    private func dropFiles() {
+        for id in Array(files.keys) { dropFile(id) }
     }
 
     private func advance() {
