@@ -238,10 +238,12 @@ extension Mood {
 
 extension PhoneState {
     /// The state for a device: local sessions, the prompts the island queue holds, and unreviewed turns.
-    /// `canMessage` says which chats the Mac can put a message into; a review can be sent back when its chat can.
+    /// `canMessage` says which chats the Mac can put a message into; a review can be sent back when its chat can, or
+    /// when `canReopen` says its chat has ended but can be opened again in its app (by the review's `agent:session` id).
     public static func make(mac: String, sessions: [Session], asks: [(ask: PermissionAsk, deadline: Date)],
                             reviews: [PhoneReview], now: Date,
-                            canMessage: (Session) -> Bool = { _ in false }) -> PhoneState {
+                            canMessage: (Session) -> Bool = { _ in false },
+                            canReopen: (String) -> Bool = { _ in false }) -> PhoneState {
         let mood = sessions.map(\.mood).max() ?? .idle
         let phoneSessions = sessions.map { s in
             PhoneSession(id: s.id, agent: s.agent.rawValue, project: s.project ?? "", title: s.title ?? "",
@@ -251,7 +253,7 @@ extension PhoneState {
         let reachable = Set(phoneSessions.filter(\.canMessage).map(\.id))
         let phoneReviews = reviews.map { review in
             var review = review
-            review.canSendBack = reachable.contains(review.sessionId)
+            review.canSendBack = reachable.contains(review.sessionId) || canReopen(review.sessionId)
             return review
         }
         let phoneAsks = asks.map { entry in

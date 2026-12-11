@@ -438,6 +438,13 @@ class _WebReviewPane extends StatelessWidget {
             ),
           ],
         ),
+        if (!review.canSendBack) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(cantSendBackNote(review), style: AmbientType.meta()),
+          ),
+        ],
         if (shouldShowVerdict(review)) ...[
           const SizedBox(height: 20),
           ReviewVerdictBox(review: review),

@@ -338,13 +338,26 @@ final class PhoneLink: ObservableObject {
         }
     }
 
-    /// Types `text` into the chat on this Mac; `done` gets nil, or why it didn't go.
+    /// Types `text` into the chat on this Mac; `done` gets nil, or why it didn't go. A chat whose session has ended is
+    /// opened again in its app first, when a board task remembers where it was.
     private func deliver(_ text: String, toSession id: String, done: @escaping (String?) -> Void) {
-        guard let session = model.sessions.first(where: { $0.id == id && !$0.isRemote }) else {
-            log.notice("No local chat \(id, privacy: .public) for a message")
-            return done("That chat isn't open on your Mac anymore.")
+        if let session = model.sessions.first(where: { $0.id == id && !$0.isRemote }) {
+            return delivery.deliver(text, to: session, done: done)
         }
-        delivery.deliver(text, to: session, done: done)
+        guard let ended = reopenable(id) else {
+            log.notice("No local chat \(id, privacy: .public) for a message")
+            return done("That chat has ended, and Ambient can't open it again. Open it on your Mac.")
+        }
+        log.notice("Reopening the ended chat \(id, privacy: .public) for a message")
+        delivery.deliver(text, to: ended, done: done)
+    }
+
+    /// The ended chat with this `agent:session` id, when the Mac can open it again and type into it: a Claude desktop
+    /// chat or Codex thread, by its link. A terminal that has closed can't be.
+    private func reopenable(_ id: String) -> Session? {
+        guard !model.sessions.contains(where: { $0.id == id }),
+              let ended = model.endedChat(sessionID: id), ChatDelivery.canMessage(ended) else { return nil }
+        return ended
     }
 
     private func perform(_ request: PhoneRequest) -> PhoneResult {
@@ -378,7 +391,8 @@ final class PhoneLink: ObservableObject {
         let local = model.sessions.filter { !$0.isRemote }
         let made = PhoneState.make(mac: macName, sessions: local,
                                    asks: permissions.entries.map { ($0.ask, $0.deadline) },
-                                   reviews: book.reviews, now: Date(), canMessage: ChatDelivery.canMessage)
+                                   reviews: book.reviews, now: Date(), canMessage: ChatDelivery.canMessage,
+                                   canReopen: { [weak self] in self?.reopenable($0) != nil })
         var state = made
         // The phone sorts chats itself; a fixed order here keeps a reshuffle on the Mac from counting as a change.
         state.sessions = clock.pin(state.sessions.sorted { $0.id < $1.id })

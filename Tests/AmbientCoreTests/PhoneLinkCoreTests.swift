@@ -132,6 +132,22 @@ final class PhoneLinkCoreTests: XCTestCase {
             .sessions[0].canMessage, "no one can be messaged unless the Mac says so")
     }
 
+    func testAReviewWhoseChatEndedCanBeSentBackWhenTheMacCanReopenIt() {
+        let live = Session(agent: .claude, sessionId: "a", at: Date(timeIntervalSince1970: 0))
+        func review(_ id: String, session: String) -> PhoneReview {
+            PhoneReview(id: id, sessionId: session, agent: "claude", project: "p", machine: "m", title: "t",
+                        finishedAt: Date(timeIntervalSince1970: 1), added: 1, removed: 0, files: [], checks: .none,
+                        risks: [], diff: "", diffCut: false, canSendBack: false)
+        }
+        let state = PhoneState.make(mac: "Studio", sessions: [live], asks: [],
+                                    reviews: [review("r1", session: "claude:desktop-chat"),
+                                              review("r2", session: "claude:closed-terminal")],
+                                    now: Date(), canMessage: { _ in false },
+                                    canReopen: { $0 == "claude:desktop-chat" })
+        XCTAssertEqual(state.reviews.map(\.canSendBack), [true, false])
+        XCTAssertEqual(state.sessions.map(\.canMessage), [false], "reopening is for reviews, not live chats")
+    }
+
     func testIdentityStoreKeepsOneIdentityPrivate() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
