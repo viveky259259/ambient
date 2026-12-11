@@ -98,6 +98,7 @@ class _ChatPaneState extends State<ChatPane> {
   String? _sendNote;
   bool _sendFailed = false;
   bool _showLatest = false;
+  bool _showAllTools = false;
   Timer? _poll;
 
   @override
@@ -231,6 +232,8 @@ class _ChatPaneState extends State<ChatPane> {
           leading: widget.leading,
           onSeeWindow: _seeWindow,
           onClose: onClose,
+          showAllTools: _showAllTools,
+          onToggleTools: () => setState(() => _showAllTools = !_showAllTools),
         ),
         SizedBox(
           height: 2,
@@ -302,6 +305,7 @@ class _ChatPaneState extends State<ChatPane> {
               lines: lines,
               agent: widget.session.agent,
               controller: _scroll,
+              showAllTools: _showAllTools,
             ),
           ),
         ),
@@ -459,6 +463,8 @@ class _ChatHeader extends StatelessWidget {
   const _ChatHeader({
     required this.session,
     required this.onSeeWindow,
+    required this.showAllTools,
+    required this.onToggleTools,
     this.leading,
     this.onClose,
   });
@@ -467,6 +473,8 @@ class _ChatHeader extends StatelessWidget {
   final Widget? leading;
   final VoidCallback onSeeWindow;
   final VoidCallback? onClose;
+  final bool showAllTools;
+  final VoidCallback onToggleTools;
 
   @override
   Widget build(BuildContext context) {
@@ -525,6 +533,14 @@ class _ChatHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          IconButton(
+            tooltip: showAllTools ? 'Fold tool calls' : 'Show all tool calls',
+            onPressed: onToggleTools,
+            isSelected: showAllTools,
+            color: AmbientColors.ink,
+            icon: const Icon(Icons.unfold_more, size: 20),
+            selectedIcon: const Icon(Icons.unfold_less, size: 20),
+          ),
           IconButton(
             tooltip: 'See the window',
             onPressed: onSeeWindow,

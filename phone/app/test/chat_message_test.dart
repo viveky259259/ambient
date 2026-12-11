@@ -115,6 +115,29 @@ void main() {
     );
   });
 
+  testWidgets('show all unfolds every run of tool calls, and folds them back', (
+    tester,
+  ) async {
+    await openChat(tester);
+    final hidden = find.textContaining(
+      'Run the checkout tests',
+      findRichText: true,
+    );
+    expect(hidden, findsNothing);
+
+    await tester.tap(find.byTooltip('Show all tool calls'));
+    await tester.pumpAndSettle();
+    expect(hidden, findsOneWidget);
+    expect(
+      find.textContaining('web/checkout.spec.ts', findRichText: true),
+      findsNWidgets(2),
+    );
+
+    await tester.tap(find.byTooltip('Fold tool calls'));
+    await tester.pumpAndSettle();
+    expect(hidden, findsNothing);
+  });
+
   testWidgets('code in a message copies in one tap', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

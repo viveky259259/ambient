@@ -17,9 +17,13 @@ class ChatTranscript extends StatelessWidget {
     required this.lines,
     required this.agent,
     this.controller,
+    this.showAllTools = false,
   });
 
   final List<ChatLine> lines;
+
+  /// Every run of tool calls unfolded. Each run can still be folded on its own until this changes.
+  final bool showAllTools;
 
   /// The agent's id, for its name and dot.
   final String agent;
@@ -39,7 +43,7 @@ class ChatTranscript extends StatelessWidget {
           padding: EdgeInsets.only(top: index == turns.length - 1 ? 0 : 18),
           child: switch (turn) {
             SpeechTurn() => SpeechTurnView(turn: turn, agent: agent),
-            ToolRun() => ToolRunView(run: turn),
+            ToolRun() => ToolRunView(run: turn, open: showAllTools),
           },
         );
       },
@@ -213,9 +217,12 @@ class CodeSlab extends StatelessWidget {
 /// Tool calls in a row. Two or fewer show as lines; more fold behind a summary, with the latest call left in view
 /// because it is what the agent is doing now.
 class ToolRunView extends StatefulWidget {
-  const ToolRunView({super.key, required this.run});
+  const ToolRunView({super.key, required this.run, this.open = false});
 
   final ToolRun run;
+
+  /// Whether it starts unfolded; a change to it unfolds or folds the run again.
+  final bool open;
 
   /// Runs this long or shorter are never folded.
   static const unfoldedLimit = 2;
@@ -225,7 +232,13 @@ class ToolRunView extends StatefulWidget {
 }
 
 class _ToolRunViewState extends State<ToolRunView> {
-  bool _open = false;
+  late bool _open = widget.open;
+
+  @override
+  void didUpdateWidget(covariant ToolRunView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.open != widget.open) _open = widget.open;
+  }
 
   @override
   Widget build(BuildContext context) {
