@@ -142,9 +142,9 @@ public struct VoiceLine: Equatable, Sendable {
         return clip
     }
 
-    /// Bytes a shared file may have, and all the files shared at once together: they wait in the outbox, which keeps
-    /// 40 MB, as base64.
-    public static let maxFileBytes = 20 << 20
+    /// Bytes a shared file may say it has: any size, up to the largest whole number JSON carries exactly. The disk is
+    /// the real limit: the receiving Mac writes a file to disk as its chunks come in.
+    public static let maxFileBytes: Int64 = 1 << 53
     /// Bytes of a file in one chunk, which base64 makes `maxData` characters.
     public static let fileChunkBytes = maxData / 4 * 3
     /// Characters a file's name may have.
@@ -231,7 +231,7 @@ enum VoiceLineDecoder {
             guard fields["ts"] != nil else { throw .missingField("ts") }
             guard let raw = try RemoteEventDecoder.string(fields, "name") else { throw .missingField("name") }
             guard let name = VoiceLine.fileName(raw) else { throw .invalid("name") }
-            let bytes = try RemoteEventDecoder.integer(fields, "bytes", in: 1...Int64(VoiceLine.maxFileBytes))
+            let bytes = try RemoteEventDecoder.integer(fields, "bytes", in: 1...VoiceLine.maxFileBytes)
             part = .file(at: try RemoteEventDecoder.timestamp(fields), name: name, bytes: Int(bytes))
         case "chunk":
             let n = try RemoteEventDecoder.integer(fields, "n", in: 0...Int64(VoiceLine.maxChunk))

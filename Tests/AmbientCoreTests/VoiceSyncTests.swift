@@ -764,7 +764,8 @@ private func scratch() -> AmbientPaths {
 
 @Suite struct SharedFileTests {
     private func inbox(cursor: Int64 = 0, limits: VoiceInbox.Limits = .init()) -> VoiceInbox {
-        VoiceInbox(machine: daily, hub: hub, cursor: VoiceCursor(vseq: cursor), limits: limits)
+        VoiceInbox(machine: daily, hub: hub, cursor: VoiceCursor(vseq: cursor), limits: limits,
+                   spool: FileManager.default.temporaryDirectory.appendingPathComponent("spool-\(UUID().uuidString)"))
     }
 
     /// The lines that send `data` as file `voice`, from `vseq` on.
@@ -819,7 +820,7 @@ private func scratch() -> AmbientPaths {
         #expect(try decode(String(decoding: sent.encoded(), as: UTF8.self))?.part == .file(at: now, name: "hidden", bytes: 1))
     }
 
-    @Test func aFileArrivesWholeAndOnce() {
+    @Test func aFileArrivesWholeAndOnce() throws {
         let box = inbox()
         let data = bytes(VoiceLine.fileChunkBytes * 2 + 10)
         let all = lines(data)
@@ -831,14 +832,17 @@ private func scratch() -> AmbientPaths {
         }
         #expect(events.isEmpty)
         let arrived = box.receive(all.last!, now: now)
-        #expect(arrived == [.file(FileArrival(id: voiceID(1), machine: daily, sentAt: now, name: "photo.jpg", data: data))])
+        guard case let .file(file)? = arrived.first, arrived.count == 1 else { Issue.record("no file"); return }
+        #expect(file.id == voiceID(1) && file.machine == daily && file.sentAt == now && file.name == "photo.jpg")
+        #expect(try Data(contentsOf: file.url) == data, "written to disk as it came")
+        #expect(file.url.deletingLastPathComponent().standardizedFileURL.path == box.spool.standardizedFileURL.path)
         #expect(box.cursor == 5)
         // A replay of the same lines finds it done.
         box.beginConnection()
         #expect(all.flatMap { box.receive($0, now: now) }.isEmpty)
     }
 
-    @Test func aFileCutOffReplaysWhole() {
+    @Test func aFileCutOffReplaysWhole() throws {
         let box = inbox()
         let data = bytes(VoiceLine.fileChunkBytes + 1)
         let all = lines(data)
@@ -849,7 +853,62 @@ private func scratch() -> AmbientPaths {
         let events = all.flatMap { box.receive($0, now: now) }
         #expect(events.count == 1)
         guard case let .file(file)? = events.first else { Issue.record("no file"); return }
-        #expect(file.data == data)
+        #expect(try Data(contentsOf: file.url) == data)
+    }
+
+    @Test func aFileCalledOffOrCutOffLeavesNothingOnDisk() {
+        let box = inbox()
+        let all = lines(bytes(VoiceLine.fileChunkBytes + 1))
+        _ = box.receive(all[0], now: now)
+        _ = box.receive(all[1], now: now)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: box.spool.path))?.count == 1, "written as it comes")
+        _ = box.receive(line(3, .cancel), now: now)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: box.spool.path)) ?? [] == [])
+
+        let cut = inbox()
+        _ = cut.receive(lines(bytes(10), voice: 2)[0], now: now)
+        _ = cut.connectionEnded(now: now)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: cut.spool.path)) ?? [] == [])
+    }
+
+    @Test func aFileBiggerThanTheOldCapIsTaken() throws {
+        let start = line(1, .file(at: now, name: "film.mov", bytes: 5 << 30))
+        #expect(try decode(String(decoding: start.encoded(), as: UTF8.self)) == start)
+        let box = inbox()
+        #expect(box.receive(start, now: now).isEmpty, "not refused")
+        #expect(box.cursor == 0, "held while it comes")
+    }
+
+    @Test func aChunkLineIsKnownByItsStart() {
+        let chunk = line(7, 3, .chunk(n: 0, data: bytes(10))).encoded()
+        #expect(VoiceOutbox.chunkVoice(chunk) == voiceID(3))
+        #expect(VoiceOutbox.chunkVoice(line(7, 3, .end(text: nil)).encoded()) == nil)
+        #expect(VoiceOutbox.chunkVoice(line(7, 3, .audio(n: 0, data: audio(frames: 2))).encoded()) == nil)
+    }
+
+    @Test func theOutboxKeepsASharedFileWhateverTheSizeCap() throws {
+        let box = VoiceOutbox(dir: scratch().voiceOutbox)
+        try box.append(to: hub, voice: voiceID(1), .start(at: now))
+        try box.append(to: hub, voice: voiceID(1), .audio(n: 0, data: audio(frames: 40)))
+        try box.append(to: hub, voice: voiceID(1), .end(text: nil))
+        let data = bytes(VoiceLine.fileChunkBytes * 3)
+        try box.append(to: hub, voice: voiceID(2), .file(at: now, name: "big.bin", bytes: data.count))
+        let chunks = (0..<3).map { n in
+            VoiceLine.Part.chunk(n: n, data: data.subdata(in: n * VoiceLine.fileChunkBytes..<(n + 1) * VoiceLine.fileChunkBytes))
+        }
+        #expect(try box.append(to: hub, voice: voiceID(2), chunks) == 7, "a run of chunks takes a vseq each")
+        try box.append(to: hub, voice: voiceID(2), .end(text: nil))
+        box.expire(now: now, maxBytes: 10)
+
+        let kept = try String(contentsOf: box.file, encoding: .utf8).split(separator: "\n").compactMap { raw -> VoiceLine? in
+            guard case let .voice(v) = try RemoteLineDecoder.decode(Data(raw.utf8)) else { return nil }
+            return v
+        }
+        #expect(kept.map(\.voice) == Array(repeating: voiceID(2), count: 5), "the voice goes, the file stays")
+        #expect(kept.map(\.vseq) == [4, 5, 6, 7, 8])
+        // And a day on, it goes too.
+        box.expire(now: now.addingTimeInterval(90_000), maxBytes: 10)
+        #expect(try Data(contentsOf: box.file).isEmpty)
     }
 
     @Test func chunksOutOfOrderTooManyBytesOrTooFewAreRefused() {

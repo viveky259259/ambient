@@ -92,23 +92,30 @@ extension VoiceSyncController {
         let at: Date
     }
 
-    /// One file into the outbox: its start, its chunks, its end. A file that can't go whole is called off.
+    /// Chunks the outbox takes in one write: about 2 MB of the file.
+    static let chunksPerWrite = 64
+
+    /// One file into the outbox: its start, its chunks, its end. Any size: it's mapped, not read, and goes in runs of
+    /// chunks, so it's never all in memory. A file that can't go whole is called off.
     static func sendFile(_ url: URL, name: String, to hub: String, outbox: VoiceOutbox) throws -> SentFile {
         let data = try Data(contentsOf: url, options: .alwaysMapped)
         guard !data.isEmpty else { throw VoiceLibraryError(message: "\(name) is empty.") }
-        guard data.count <= VoiceLine.maxFileBytes else {
-            throw VoiceLibraryError(message: "\(name) is larger than \(VoiceLine.maxFileBytes >> 20) MB.")
-        }
         let id = VoiceHub.randomID(), at = Date()
         let sendName = VoiceLine.fileName(name) ?? "File"
         try outbox.append(to: hub, voice: id, .file(at: at, name: sendName, bytes: data.count))
         do {
             var offset = 0, n = 0
             while offset < data.count {
-                let end = min(offset + VoiceLine.fileChunkBytes, data.count)
-                try outbox.append(to: hub, voice: id, .chunk(n: n, data: data.subdata(in: offset..<end)))
-                offset = end
-                n += 1
+                try autoreleasepool {
+                    var run: [VoiceLine.Part] = []
+                    while offset < data.count, run.count < chunksPerWrite {
+                        let end = min(offset + VoiceLine.fileChunkBytes, data.count)
+                        run.append(.chunk(n: n, data: data.subdata(in: offset..<end)))
+                        offset = end
+                        n += 1
+                    }
+                    try outbox.append(to: hub, voice: id, run)
+                }
             }
             try outbox.append(to: hub, voice: id, .end(text: nil))
         } catch {
@@ -170,18 +177,39 @@ extension VoiceSyncController {
         }
     }
 
-    /// Writes the file under its own name in `folder`, or "name 2.ext" and on when that's taken. Never replaces one.
+    /// Moves the file under its own name into `folder`, or "name 2.ext" and on when that's taken. Never replaces one.
+    /// One that can't be saved is deleted: it comes again when the cursor that holds it replays.
     static func save(_ file: FileArrival, in folder: URL) throws -> URL {
+        do {
+            return try place(file, in: folder)
+        } catch {
+            try? FileManager.default.removeItem(at: file.url)
+            throw error
+        }
+    }
+
+    private static func place(_ file: FileArrival, in folder: URL) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = VoiceLine.fileName(file.name) ?? "File"
         let ext = (name as NSString).pathExtension, base = (name as NSString).deletingPathExtension
         for n in 1...999 {
             let candidate = n == 1 ? name : (ext.isEmpty ? "\(base) \(n)" : "\(base) \(n).\(ext)")
             var url = folder.appendingPathComponent(candidate)
-            do {
-                try file.data.write(to: url, options: .withoutOverwriting)
-            } catch CocoaError.fileWriteFileExists {
+            // Never over a file that's there: a hard link fails if the name's taken, then the inbox's name goes. On
+            // another volume, where a link can't go, a copy that also never replaces one.
+            if link(file.url.path, url.path) == 0 {
+                try? FileManager.default.removeItem(at: file.url)
+            } else if errno == EEXIST {
                 continue
+            } else if errno == EXDEV {
+                do {
+                    try FileManager.default.copyItem(at: file.url, to: url)
+                } catch CocoaError.fileWriteFileExists {
+                    continue
+                }
+                try? FileManager.default.removeItem(at: file.url)
+            } else {
+                throw CocoaError(.fileWriteUnknown, userInfo: [NSUnderlyingErrorKey: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)])
             }
             var values = URLResourceValues()
             values.quarantineProperties = [

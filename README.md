@@ -518,7 +518,8 @@ Once a Mac follows this one, Ambient shows in the Share menu, next to AirDrop: i
 any app with a Share button. Choose *Ambient*, pick the Mac and Send. Text and links arrive as a note, under the notch
 and with your voices. Files arrive in the other Mac's Downloads, marked as downloaded so Gatekeeper asks before
 opening an app or script from them, with *Open* and *Show in Finder* under the notch. A folder goes as a zip. A share
-can be up to 20 MB and 20 files. A Mac that's away gets it when it's back, for up to a day; a name that's taken in
+can be up to 20 files, of any size: the sending Mac keeps a copy in its outbox, a third bigger, until it's delivered,
+and the other Mac writes it to disk as it comes. A Mac that's away gets it when it's back, for up to a day; a name that's taken in
 Downloads gets a number, so nothing is replaced.
 
 **How it works.** The Share menu runs `Ambient.app/Contents/PlugIns/AmbientShare.appex`, which macOS sandboxes. It may

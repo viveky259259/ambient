@@ -944,12 +944,12 @@ driver's own tests, `Test*` functions named under **Automated by**, live in `Dri
 - Step 3: the sheet lists the second Mac; the text shows as the summary.
 - Step 4: Ambient is gone from the menu.
 
-### SPM-045 · A shared file can't escape Downloads, replace a file, or skip the size checks
+### SPM-045 · A shared file of any size can't escape Downloads, replace a file, or arrive short or long
 
 - **Priority:** P0
 - **Type:** automated
-- **Covers:** `Sources/AmbientShareDrop/ShareDrop.swift`, `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientCore/VoiceSync/VoiceLine.swift`, `Sources/AmbientCore/VoiceSync/VoiceInbox.swift`
-- **Automated by:** `ShareTests.aReceivedFileNeverReplacesOneAndIsMarkedAsDownloaded`, `ShareTests.aNameFromAnotherMacStaysInTheFolder`, `ShareDropTests.aLinkInADropIsBroken`, `ShareDropTests.aManifestNamingAPathIsBroken`, `ShareDropTests.aDraftStaysUnderItsLimits`, `ShareDropTests.safeNames`, `SharedFileTests.aFileNameIsOneVisiblePathComponent`, `SharedFileTests.badFileLinesAreRefused`, `SharedFileTests.chunksOutOfOrderTooManyBytesOrTooFewAreRefused`, `SharedFileTests.filesAndVoicesShareTheInFlightLimitAndTheSizeLimit`
+- **Covers:** `Sources/AmbientShareDrop/ShareDrop.swift`, `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientCore/VoiceSync/VoiceLine.swift`, `Sources/AmbientCore/VoiceSync/VoiceInbox.swift`, `Sources/AmbientCore/VoiceSync/VoiceOutbox.swift`
+- **Automated by:** `ShareTests.aReceivedFileNeverReplacesOneAndIsMarkedAsDownloaded`, `ShareTests.aNameFromAnotherMacStaysInTheFolder`, `ShareDropTests.aLinkInADropIsBroken`, `ShareDropTests.aManifestNamingAPathIsBroken`, `ShareDropTests.aDraftTakesAFileOfAnySize`, `ShareDropTests.safeNames`, `SharedFileTests.aFileNameIsOneVisiblePathComponent`, `SharedFileTests.badFileLinesAreRefused`, `SharedFileTests.chunksOutOfOrderTooManyBytesOrTooFewAreRefused`, `SharedFileTests.filesAndVoicesShareTheInFlightLimitAndTheSizeLimit`, `SharedFileTests.aFileBiggerThanTheOldCapIsTaken`, `SharedFileTests.aFileCalledOffOrCutOffLeavesNothingOnDisk`, `SharedFileTests.theOutboxKeepsASharedFileWhateverTheSizeCap`, `SharedFileTests.aChunkLineIsKnownByItsStart`
 - **Needs:** nothing
 
 **Steps**
@@ -959,4 +959,5 @@ driver's own tests, `Test*` functions named under **Automated by**, live in `Dri
 **Expected**
 
 - Step 1: every test passes: a received name never leaves Downloads or replaces a file, saved files carry the quarantine
-  mark, a symlink or a path in a drop is refused, and a file's chunks must arrive in order and add up to its size.
+  mark, a symlink or a path in a drop is refused, and a file's chunks must arrive in order and add up to its size, a file of any size is taken and written to disk as it
+  comes, one called off or cut off leaves nothing behind, and the outbox keeps a shared file for its day whatever its size.
