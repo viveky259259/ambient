@@ -71,6 +71,12 @@ cp "$BIN/AmbientShare" "$SHARE/Contents/MacOS/AmbientShare"
 cp Resources/AmbientShare-Info.plist "$SHARE/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$SHARE/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$SHARE/Contents/Info.plist"
+# macOS keeps one registration per extension id, and the app turns its extension on and off by id. A dev build with the
+# release id would take the installed app's place in the Share menu, so it gets an id and a name of its own.
+if [[ $SIGN_ID == "-" ]]; then
+  plutil -replace CFBundleIdentifier -string com.viveky259259.Ambient.share.dev "$SHARE/Contents/Info.plist"
+  plutil -replace CFBundleDisplayName -string "Ambient Dev" "$SHARE/Contents/Info.plist"
+fi
 # Copied to remote machines over the user's own transport; sealed by the app's signature, never downloaded.
 cp Resources/ambient-remote "$APP/Contents/Resources/ambient-remote"
 chmod 755 "$APP/Contents/Resources/ambient-remote"
