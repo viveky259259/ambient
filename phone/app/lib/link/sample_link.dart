@@ -248,10 +248,18 @@ class SampleLink extends ReviewLink {
         'The checkout test is flaky again. Can you fix it?',
       ),
       ChatLine(ChatRole.tool, 'Bash: Run the checkout tests'),
+      ChatLine(ChatRole.tool, 'Read: web/checkout.spec.ts'),
+      ChatLine(ChatRole.tool, 'Edit: web/checkout.spec.ts'),
+      ChatLine(
+        ChatRole.tool,
+        'Bash: npx playwright test checkout --repeat-each 20',
+      ),
       ChatLine(
         ChatRole.agent,
-        'Fixed the flaky test in checkout.spec.ts: it waited on a timer '
-        'instead of the network call. Ran the suite: 142 passed.',
+        'Fixed the flaky test in `checkout.spec.ts`: it waited on a timer '
+        'instead of the network call.\n\n'
+        '```ts\nawait page.waitForResponse("**/api/cart");\n```\n'
+        'Ran the suite 20 times: 142 passed.',
       ),
     ]),
   );

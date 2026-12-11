@@ -6,7 +6,7 @@ import '../protocol/models.dart';
 import 'agent_dot.dart';
 
 /// Names of the moods as a chat's state reads.
-const _moodWords = {
+const moodWords = {
   Mood.idle: 'Idle',
   Mood.working: 'Working',
   Mood.waiting: 'Waiting for you',
@@ -20,11 +20,15 @@ class ChatRow extends StatelessWidget {
     super.key,
     required this.session,
     required this.horizontalPadding,
+    this.selected = false,
     this.onTap,
   });
 
   final AgentSession session;
   final double horizontalPadding;
+
+  /// Open in the web layout's right pane: wash with a 3 px ink bar, as a selected review is.
+  final bool selected;
   final VoidCallback? onTap;
 
   @override
@@ -34,23 +38,36 @@ class ChatRow extends StatelessWidget {
       agentName(session.agent),
       if (session.project.isNotEmpty && session.title.isNotEmpty)
         session.project,
-      _moodWords[session.state] ?? '',
+      moodWords[session.state] ?? '',
     ].where((part) => part.isNotEmpty).join(' · ');
     final canMessage = session.canMessage;
 
     return Semantics(
       button: true,
+      selected: selected,
       label: 'Open $title',
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AmbientMetrics.minTapTarget,
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: horizontalPadding,
-              vertical: AmbientMetrics.rowVerticalPadding,
+      child: Material(
+        color: selected ? AmbientColors.wash : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: selected
+                ? const BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: AmbientColors.ink, width: 3),
+                    ),
+                  )
+                : null,
+            constraints: const BoxConstraints(
+              minHeight: AmbientMetrics.minTapTarget,
+            ),
+            padding: EdgeInsets.fromLTRB(
+              selected
+                  ? (horizontalPadding - 3).clamp(0, double.infinity)
+                  : horizontalPadding,
+              AmbientMetrics.rowVerticalPadding,
+              horizontalPadding,
+              AmbientMetrics.rowVerticalPadding,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -58,6 +58,9 @@ abstract final class AmbientMetrics {
   static const double minTapTarget = 44;
   static const double webBreakpoint = 900;
   static const double webQueueWidth = 420;
+
+  /// The widest a chat's reading column gets on the web.
+  static const double chatColumnMax = 760;
   static const double fileAddedColumnWidth = 44;
   static const double fileRemovedColumnWidth = 36;
   static const double diffGutterWidth = 28;
@@ -118,6 +121,16 @@ abstract final class AmbientType {
     return GoogleFonts.inter(
       fontSize: 16,
       height: 23 / 16,
+      fontWeight: FontWeight.w400,
+      color: color,
+    );
+  }
+
+  /// A chat message: a step denser than [body], since chats run long.
+  static TextStyle chatBody({Color color = AmbientColors.ink}) {
+    return GoogleFonts.inter(
+      fontSize: 15,
+      height: 22 / 15,
       fontWeight: FontWeight.w400,
       color: color,
     );

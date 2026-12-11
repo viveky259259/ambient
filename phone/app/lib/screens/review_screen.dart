@@ -593,6 +593,13 @@ class ReviewActionBar extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
+          ] else ...[
+            Text(
+              cantSendBackNote(review),
+              textAlign: TextAlign.center,
+              style: AmbientType.meta(),
+            ),
+            const SizedBox(height: 12),
           ],
           Row(
             children: [
@@ -694,3 +701,9 @@ Future<bool> showSendBackSheet({
     send: (text) => link.sendBack(review, text),
   );
 }
+
+/// Said where Send back would be, when the Mac can't reach the review's chat: a terminal that has closed, or a chat
+/// it can't type into.
+String cantSendBackNote(Review review) =>
+    "${agentName(review.agent)}'s chat on ${review.machine} can't take a reply from here. "
+    'Open it on your Mac to answer.';

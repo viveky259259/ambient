@@ -266,6 +266,12 @@ final class AppModel: ObservableObject {
         acknowledge(session.id)
     }
 
+    /// The chat of a session that's no longer running, by its `agent:session` id, as the task that remembers it left
+    /// it: its app and the chat's id there, so it can be opened again. Nil when no task remembers it.
+    func endedChat(sessionID: String) -> Session? {
+        taskStore.endedChat(forSessionID: sessionID)
+    }
+
     /// Opens the chat of a session that's no longer running, by its `agent:session` id, from the task that remembers it.
     func openEndedChat(sessionID: String, from: String? = nil) -> Session? {
         guard let session = taskStore.endedChat(forSessionID: sessionID) else { return nil }
