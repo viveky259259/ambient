@@ -20,10 +20,19 @@ PLIST="$DEST/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName AmbientQA" "$PLIST"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AmbientQA" "$PLIST" 2>/dev/null || true
 
+# The Share extension too: an id of its own, so the QA app neither takes the installed app's place in the Share menu nor
+# turns that app's extension off (the app switches its extension on and off by id).
+SHARE="$DEST/Contents/PlugIns/AmbientShare.appex"
+if [[ -d $SHARE ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.viveky259259.Ambient.qa.share" "$SHARE/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AmbientQA" "$SHARE/Contents/Info.plist"
+fi
+
 # Ad-hoc signatures, inside out, as scripts/build-app.sh signs them.
 codesign --force --sign - --identifier com.viveky259259.Ambient.qa.cli "$DEST/Contents/Helpers/ambient"
 codesign --force --sign - --identifier com.viveky259259.Ambient.qa.speaker-stream \
   --entitlements Resources/AmbientSpeaker.entitlements "$DEST/Contents/Helpers/ambient-speaker"
+[[ -d $SHARE ]] && codesign --force --sign - --entitlements Resources/AmbientShare.entitlements "$SHARE"
 codesign --force --sign - --entitlements Resources/Ambient.entitlements "$DEST"
 codesign --verify --strict "$DEST"
 echo "Built $DEST ($("$DEST/Contents/Helpers/ambient" version))"

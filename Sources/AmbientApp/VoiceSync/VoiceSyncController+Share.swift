@@ -220,10 +220,13 @@ enum ShareMenu {
         guard defaults.object(forKey: shownKey) as? Bool != on else { return }
         guard let plugins = Bundle.main.builtInPlugInsURL?.appendingPathComponent("AmbientShare.appex"),
               FileManager.default.fileExists(atPath: plugins.path) else { return }  // not a bundled build
+        // This build's own extension: dev and QA builds bundle it under an id of their own, so switching it never
+        // touches the installed app's.
+        let id = Bundle(url: plugins)?.bundleIdentifier ?? ShareDrop.extensionID
         defaults.set(on, forKey: shownKey)
         DispatchQueue.global(qos: .utility).async {
             if on { run(["-a", plugins.path]) }
-            run(["-e", on ? "use" : "ignore", "-i", ShareDrop.extensionID])
+            run(["-e", on ? "use" : "ignore", "-i", id])
         }
     }
 

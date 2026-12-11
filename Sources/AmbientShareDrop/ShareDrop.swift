@@ -13,7 +13,8 @@ import Foundation
 public enum ShareDrop {
     /// What the extension posts when a share is ready, and the app listens for. A sandboxed process may post a name, no more.
     public static let notification = "com.viveky259259.Ambient.share-dropped"
-    /// The extension's bundle id, which `pluginkit` takes.
+    /// The released extension's bundle id, which `pluginkit` takes. Dev builds use `….share.dev` and the QA app
+    /// `….qa.share`; the app reads its own from the bundled extension.
     public static let extensionID = "com.viveky259259.Ambient.share"
     /// The app's, which the extension opens when it isn't running.
     public static let appID = "com.viveky259259.Ambient"
