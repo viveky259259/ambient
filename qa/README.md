@@ -34,6 +34,7 @@ One file per feature area in `qa/cases/`, each with its own id prefix.
 | [dictation.md](cases/dictation.md) | `DCT-` | Dictation into any app's text field |
 | [speaker-mic.md](cases/speaker-mic.md) | `SPM-` | Ambient speaker, Ambient Microphone, voice sync, the audio driver |
 | [remote.md](cases/remote.md) | `RMT-` | Remote machines over ssh |
+| [phone.md](cases/phone.md) | `PHN-` | Ambient Review: pairing a phone or browser, answering prompts and reviewing turns from it, the relay |
 | [memory.md](cases/memory.md) | `MEM-` | Working memory shared between agents |
 | [board.md](cases/board.md) | `BRD-` | Task board, local model summaries, `ambient task` |
 | [history.md](cases/history.md) | `HIS-` | Agent history: storing finished chats, what is never stored, `ambient history`, answers, the pull-request link |
