@@ -63,6 +63,9 @@ public enum VoiceInboxEvent: Equatable, Sendable {
     case clipboard(id: String, text: String, at: Date)
     /// A file, whole.
     case file(FileArrival)
+    /// How much of a file coming in is here: once when it starts, then at each whole percent. Its end is `file` or
+    /// `ended`.
+    case fileProgress(id: String, name: String, bytes: Int64, written: Int64)
 }
 
 /// Puts one machine's voices together from their lines, as `RemoteIngest` does for events: no I/O beyond the audit log
@@ -108,6 +111,9 @@ public final class VoiceInbox {
         var written: Int64 = 0
         var nextChunk = 0
         var heardAt: Date
+
+        /// Whole percent here, which is when progress is told.
+        var percent: Int64 { bytes > 0 ? written * 100 / bytes : 100 }
     }
 
     public let machine: MachineRef
@@ -202,7 +208,7 @@ public final class VoiceInbox {
                   let handle = try? FileHandle(forWritingTo: url) else { return refuse(id, "fileWrite", now: now) }
             files[id] = PendingFile(start: line.vseq, sentAt: min(at, now), name: name, bytes: Int64(bytes), url: url,
                                     handle: handle, heardAt: now)
-            return []
+            return [.fileProgress(id: id, name: name, bytes: Int64(bytes), written: 0)]
         }
         if files[id] != nil { return receiveFile(line, now: now) }
         if case let .note(at, text) = line.part {
@@ -271,10 +277,12 @@ public final class VoiceInbox {
             guard file.written + Int64(data.count) <= file.bytes else { return refuse(id, "fileSize", now: now) }
             // A disk that's full refuses the file, as a bad line does; the next launch can take it again.
             guard (try? file.handle.write(contentsOf: data)) != nil else { return refuse(id, "fileWrite", now: now) }
+            let before = file.percent
             file.nextChunk += 1
             file.written += Int64(data.count)
             files[id] = file
-            return []
+            guard file.percent > before else { return [] }
+            return [.fileProgress(id: id, name: file.name, bytes: file.bytes, written: file.written)]
         case .end:
             guard file.written == file.bytes else { return refuse(id, "fileShort", now: now) }
             guard (try? file.handle.close()) != nil else { return refuse(id, "fileWrite", now: now) }

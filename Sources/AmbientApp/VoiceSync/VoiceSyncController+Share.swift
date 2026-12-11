@@ -90,6 +90,7 @@ extension VoiceSyncController {
         let id: String
         let name: String
         let at: Date
+        let bytes: Int64
     }
 
     /// Chunks the outbox takes in one write: about 2 MB of the file.
@@ -122,7 +123,7 @@ extension VoiceSyncController {
             _ = try? outbox.append(to: hub, voice: id, .cancel)
             throw error
         }
-        return SentFile(id: id, name: sendName, at: at)
+        return SentFile(id: id, name: sendName, at: at, bytes: Int64(data.count))
     }
 
     /// Words go as a note. Files sent are kept in the library, by name. The share's folder goes either way: it isn't
@@ -138,6 +139,7 @@ extension VoiceSyncController {
             }
         }
         let noted = drop.manifest.text.map { postNote($0, to: destination) } ?? false
+        follow(sent, to: peer)
         reloadVoices()
         try? FileManager.default.removeItem(at: drop.folder)
 
@@ -148,14 +150,141 @@ extension VoiceSyncController {
         show(Self.sentNotice(files: sent.map(\.name), note: noted, to: destination.label, online: online), for: 4)
     }
 
-    /// "Sent photo.jpg to Daily", "Daily gets 3 files and a note when it's back".
+    /// "Sending photo.jpg to Daily", "Sent the note to Daily", "Daily gets 3 files and a note when it's back". A file is
+    /// only on its way: the other Mac takes it at the link's pace, which the wings by the notch show.
     static func sentNotice(files: [String], note: Bool, to label: String, online: Bool) -> String {
         var what: [String] = []
         if files.count == 1 { what.append(files[0]) } else if files.count > 1 { what.append("\(files.count) files") }
         if note { what.append(what.isEmpty ? "the note" : "a note") }
         let things = what.joined(separator: " and ")
         guard !things.isEmpty else { return "Nothing was sent." }
-        return online ? "Sent \(things) to \(label)" : "\(label) gets \(things) when it's back"
+        guard online else { return "\(label) gets \(things) when it's back" }
+        return files.isEmpty ? "Sent \(things) to \(label)" : "Sending \(things) to \(label)"
+    }
+
+    // MARK: - Progress
+
+    /// A file on its way: from here, as far as the other Mac says it has it, or to here, as far as it's written.
+    struct Transfer: Equatable, Identifiable {
+        enum Direction: Equatable {
+            case sending
+            case receiving
+        }
+
+        let id: String
+        let direction: Direction
+        let peer: MachineRef
+        let name: String
+        let bytes: Int64
+        var done: Int64 = 0
+        /// Sending: the other Mac has said how much it has at least once.
+        var heard = false
+        let since: Date
+
+        var fraction: Double { bytes > 0 ? min(1, Double(done) / Double(bytes)) : 0 }
+    }
+
+    /// How long a file sent from here shows before the other Mac says anything of it: a Mac that's away, or one whose
+    /// Ambient doesn't say, would leave it at nothing for a day. It's still followed, and shows again once that Mac
+    /// starts taking it.
+    static let unheardShown: TimeInterval = 120
+    /// As long as the outbox keeps a file for a Mac that's away.
+    static let sentFollowed: TimeInterval = 86_400
+
+    /// What's shown: every file coming in, and the files going out that are moving or new.
+    static func shown(_ tracked: [Transfer], now: Date) -> [Transfer] {
+        tracked.filter { $0.direction == .receiving || $0.heard || now.timeIntervalSince($0.since) < unheardShown }
+    }
+
+    /// The wings' summary of what's shown: how much of it all is there, and the one file's name or how many.
+    static func summary(_ transfers: [Transfer]) -> (fraction: Double, label: String)? {
+        guard let first = transfers.first else { return nil }
+        let bytes = transfers.reduce(Int64(0)) { $0 + $1.bytes }, done = transfers.reduce(Int64(0)) { $0 + min($1.done, $1.bytes) }
+        let fraction = bytes > 0 ? Double(done) / Double(bytes) : 0
+        let percent = "\(Int((fraction * 100).rounded(.down)))%"
+        guard transfers.count == 1 else {
+            let sending = transfers.allSatisfy { $0.direction == .sending }, receiving = transfers.allSatisfy { $0.direction == .receiving }
+            let verb = sending ? "Sending" : receiving ? "Receiving" : "Moving"
+            return (fraction, "\(verb) \(transfers.count) files, \(percent)")
+        }
+        let label = first.direction == .sending
+            ? (first.heard ? "Sending \(first.name) to \(first.peer.label), \(percent)" : "Sending \(first.name) to \(first.peer.label)")
+            : "Receiving \(first.name) from \(first.peer.label), \(percent)"
+        return (fraction, label)
+    }
+
+    func publishTransfers(now: Date = Date()) {
+        let next = Self.shown(tracked, now: now)
+        if next != transfers { transfers = next }
+    }
+
+    /// A file coming in from `machine`, as far as it's written.
+    func fileProgress(id: String, name: String, bytes: Int64, written: Int64, from machine: MachineRef) {
+        if let i = tracked.firstIndex(where: { $0.id == id && $0.direction == .receiving }) {
+            tracked[i].done = written
+        } else {
+            tracked.append(Transfer(id: id, direction: .receiving, peer: machine, name: name, bytes: bytes, done: written,
+                                    since: Date()))
+        }
+        publishTransfers()
+    }
+
+    /// Arrived, called off or cut off: a cut-off file starts again with the replay.
+    func transferEnded(_ id: String) {
+        guard tracked.contains(where: { $0.id == id && $0.direction == .receiving }) else { return }
+        tracked.removeAll { $0.id == id && $0.direction == .receiving }
+        publishTransfers()
+    }
+
+    func forgetTransfers(machine id: String) {
+        for transfer in tracked where transfer.peer.id == id && transfer.direction == .sending { acks.clear(transfer.id) }
+        tracked.removeAll { $0.peer.id == id }
+        publishTransfers()
+    }
+
+    /// Files just put in the outbox: followed by what the other Mac says it has.
+    private func follow(_ sent: [SentFile], to peer: MachineRef) {
+        guard !sent.isEmpty else { return }
+        for file in sent {
+            tracked.append(Transfer(id: file.id, direction: .sending, peer: peer, name: file.name, bytes: file.bytes,
+                                    since: file.at))
+        }
+        publishTransfers()
+        guard transferTimer == nil else { return }
+        transferTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.readAcks() }
+        transferTimer?.tolerance = 0.3
+    }
+
+    /// What the other Macs say of the files sent from here. One that's there whole goes, with a word to say so.
+    func readAcks(now: Date = Date()) {
+        var delivered: [Transfer] = []
+        for i in tracked.indices.reversed() where tracked[i].direction == .sending {
+            let transfer = tracked[i]
+            if let got = acks.got(transfer.id) {
+                tracked[i].done = min(got, transfer.bytes)
+                tracked[i].heard = true
+                if got >= transfer.bytes {
+                    delivered.insert(tracked.remove(at: i), at: 0)
+                    acks.clear(transfer.id)
+                    continue
+                }
+            }
+            if now.timeIntervalSince(transfer.since) > Self.sentFollowed { tracked.remove(at: i) }
+        }
+        publishTransfers(now: now)
+        if let notice = Self.deliveredNotice(delivered) { show(notice, for: 4) }
+        if !tracked.contains(where: { $0.direction == .sending }) {
+            transferTimer?.invalidate()
+            transferTimer = nil
+        }
+    }
+
+    /// "Daily has photo.jpg", "Daily has 3 files".
+    static func deliveredNotice(_ delivered: [Transfer]) -> String? {
+        guard let first = delivered.first else { return nil }
+        let peers = Set(delivered.map(\.peer.id))
+        guard peers.count == 1 else { return "\(delivered.count) files arrived" }
+        return delivered.count == 1 ? "\(first.peer.label) has \(first.name)" : "\(first.peer.label) has \(delivered.count) files"
     }
 
     // MARK: - Receiving
@@ -163,6 +292,7 @@ extension VoiceSyncController {
     /// Saves a file from another Mac to Downloads, marked as downloaded so opening an app or script in it asks first,
     /// and shows it. One that can't be saved holds the machine's cursor, so it comes again when Ambient starts.
     func receiveFile(_ file: FileArrival, from machine: MachineRef) {
+        transferEnded(file.id)
         guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
         do {
             let url = try Self.save(file, in: downloads)

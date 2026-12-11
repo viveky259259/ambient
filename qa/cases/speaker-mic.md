@@ -915,7 +915,7 @@ driver's own tests, `Test*` functions named under **Automated by**, live in `Dri
 **Expected**
 
 - Step 1: a sheet titled *Send with Ambient* shows the photo's name and size, a *To:* menu, and Cancel and Send.
-- Step 2: the sheet closes and Lap's notch says *Sent <photo> to Desk*. Within a few seconds Desk's notch shows *File from
+- Step 2: the sheet closes and Lap's notch says *Sending <photo> to Desk*. Within a few seconds Desk's notch shows *File from
   Lap* with the name and *Saved in Downloads*.
 - Step 3: the photo opens and matches Lap's byte for byte; Finder shows it in Desk's Downloads.
 - Step 4: the folder arrives as `<folder>.zip`; the page's address arrives at Desk as a note.
@@ -961,3 +961,27 @@ driver's own tests, `Test*` functions named under **Automated by**, live in `Dri
 - Step 1: every test passes: a received name never leaves Downloads or replaces a file, saved files carry the quarantine
   mark, a symlink or a path in a drop is refused, and a file's chunks must arrive in order and add up to its size, a file of any size is taken and written to disk as it
   comes, one called off or cut off leaves nothing behind, and the outbox keeps a shared file for its day whatever its size.
+
+### SPM-046 · Both Macs show how far a shared file has got
+
+- **Priority:** P1
+- **Type:** both
+- **Covers:** `Sources/AmbientApp/VoiceSync/VoiceSyncController+Share.swift`, `Sources/AmbientApp/Island/VoiceCards.swift`, `Sources/AmbientApp/Island/IslandController.swift`, `Sources/AmbientApp/RemoteCoordinator.swift`, `Sources/AmbientCore/VoiceSync/FileAcks.swift`, `Sources/AmbientCore/VoiceSync/VoiceInbox.swift`, `Resources/ambient-remote`
+- **Automated by:** `SharedFileTests.aFileArrivesWholeAndOnce`, `SharedFileTests.aBigFileTellsItsProgressAtMostOncePerPercent`, `SharedFileTests.theOtherMacsWordOnAFileIsANumberAndNothingElse`, `SharedFileTests.theAckerSendsTheNewestNumberOnlyWhenTheShimTakesIt`, `ShareTests.aFileSentShowsUntilTheOtherMacSaysAndThenAsFarAsItSays`, `ShareTests.theWordOnArrivalSaysWhoHasWhat`, `IslandTests.sizesForEveryPresentation`
+- **Needs:** SPM-028 set up, both Macs paired again with this version (shim 1.0.8); a file of 100 MB or more on Lap
+
+**Steps**
+
+1. On Lap, share the file to Desk from Finder's Share › Ambient.
+2. Watch both notches while it goes. Hover the wings on each.
+3. Share it again, and put Desk to sleep halfway. Wake it after a minute.
+
+**Expected**
+
+- Step 1: Lap says *Sending <file> to Desk*, then its wings show an up arrow and, once Desk starts taking it, a percent.
+  Desk's wings show a down arrow and a percent.
+- Step 2: both percents climb together, within a few seconds of each other. Hovering says *Sending <file> to Desk, N%*
+  on Lap and *Receiving <file> from Lap, N%* on Desk. At the end Desk shows *File from Lap* and Lap says *Desk has <file>*;
+  both wings go.
+- Step 3: Desk's wings go when it sleeps; Lap's stop at their percent. After Desk wakes, the file starts again from 0%
+  on both and arrives whole.

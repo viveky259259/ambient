@@ -118,8 +118,11 @@ final class RemoteCoordinator {
         let ref = machine.ref
         let shimVersion = bundledShim?.version
         let voice = MainThreadBox(self.voice)
+        // Tells that Mac how much of a file from it is here, so it shows how far the file got.
+        let acker = FileAcker(transport: RemoteTransport(argv: machine.transport))
         let receiver = VoiceReceiver(hub: self.voice.hub, cursor: self.voice.cursor(for: machine.id),
                                      known: self.voice.received(from: machine.id)) { events, cursor in
+            for case let .fileProgress(id, _, _, written) in events { acker.tell(voice: id, got: written) }
             DispatchQueue.main.async {
                 // A link that's stopping can still hand over a voice. Once its machine is unpaired that's dropped, as
                 // its sessions are, or a purged voice would come back with its cursor.
@@ -136,6 +139,7 @@ final class RemoteCoordinator {
                 }
             },
             report: { health, hello in
+                if let hello { acker.setEnabled(hello.caps.contains("ack")) }
                 DispatchQueue.main.async {
                     model.value.setRemoteHealth(health, machine: machine, hello: hello,
                                                 updateAvailable: hello.map { $0.shim != shimVersion } ?? false)

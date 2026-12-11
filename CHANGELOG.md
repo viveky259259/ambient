@@ -11,8 +11,10 @@
   a Mac follows this one, *Ambient* shows in the Share menu (Finder, Photos, Safari, Preview and other apps): choose
   the Mac and Send. Text and links arrive as a note; files arrive in the other Mac's Downloads, marked as downloaded,
   with *Open* and *Show in Finder* under the notch. Folders go zipped. Files of any size, up to 20 at a time, through the
-  same ssh link as voices; the other Mac writes them to disk as they come: a Mac that's away gets them when it's back, for up to a day. It leaves the Share menu while
-  no Mac follows this one. Both Macs need this version.
+  same ssh link as voices; the other Mac writes them to disk as they come: a Mac that's away gets them when it's back, for up to a day. Both Macs show how far a file has got, in the wings beside the notch:
+  the sending Mac as the other one tells it over the link (`ambient-remote` 1.0.8, so pair again with `ambient remote
+  add`), the receiving Mac as it writes. It leaves the Share menu while no Mac follows this one. Both Macs need this
+  version.
 - **Shared clipboard**: text you copy on one Mac is ready to paste on your other paired Macs, within a second or so.
   Turn on *Share the clipboard* in Settings › Voice Sync on each Mac that should share. Only text, only with Macs
   connected at the time, and never what a password manager or other app marks as private. A copy that arrives more

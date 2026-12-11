@@ -830,7 +830,10 @@ private func scratch() -> AmbientPaths {
             events += box.receive(l, now: now)
             #expect(box.cursor == 0, "held before the file until it's whole")
         }
-        #expect(events.isEmpty)
+        let sizes = Int64(data.count), chunk = Int64(VoiceLine.fileChunkBytes)
+        #expect(events == [0, chunk, 2 * chunk, sizes].map {
+            .fileProgress(id: voiceID(1), name: "photo.jpg", bytes: sizes, written: $0)
+        }, "how much is here: at the start, then at each whole percent")
         let arrived = box.receive(all.last!, now: now)
         guard case let .file(file)? = arrived.first, arrived.count == 1 else { Issue.record("no file"); return }
         #expect(file.id == voiceID(1) && file.machine == daily && file.sentAt == now && file.name == "photo.jpg")
@@ -850,7 +853,9 @@ private func scratch() -> AmbientPaths {
         _ = box.receive(all[1], now: now)
         #expect(box.connectionEnded(now: now) == [.ended(id: voiceID(1))])
         box.beginConnection()
-        let events = all.flatMap { box.receive($0, now: now) }
+        let events = all.flatMap { box.receive($0, now: now) }.filter {
+            if case .fileProgress = $0 { false } else { true }
+        }
         #expect(events.count == 1)
         guard case let .file(file)? = events.first else { Issue.record("no file"); return }
         #expect(try Data(contentsOf: file.url) == data)
@@ -875,8 +880,67 @@ private func scratch() -> AmbientPaths {
         let start = line(1, .file(at: now, name: "film.mov", bytes: 5 << 30))
         #expect(try decode(String(decoding: start.encoded(), as: UTF8.self)) == start)
         let box = inbox()
-        #expect(box.receive(start, now: now).isEmpty, "not refused")
+        #expect(box.receive(start, now: now) == [.fileProgress(id: voiceID(1), name: "film.mov", bytes: 5 << 30, written: 0)],
+                "not refused")
         #expect(box.cursor == 0, "held while it comes")
+    }
+
+    @Test func aBigFileTellsItsProgressAtMostOncePerPercent() {
+        let box = inbox()
+        let data = bytes(VoiceLine.fileChunkBytes * 250)
+        let progress: [Int64] = lines(data).flatMap { box.receive($0, now: now) }.compactMap {
+            if case let .fileProgress(_, _, bytes, written) = $0, bytes == Int64(data.count) { written } else { nil }
+        }
+        #expect(progress.first == 0 && progress.last == Int64(data.count))
+        #expect(progress.count <= 101, "not one per chunk: \(progress.count)")
+        #expect(progress.count > 90, "but every percent: \(progress.count)")
+        #expect(progress == progress.sorted())
+    }
+
+    @Test func theOtherMacsWordOnAFileIsANumberAndNothingElse() throws {
+        let acks = FileAcks(outbox: scratch().voiceOutbox)
+        try FileManager.default.createDirectory(at: acks.dir, withIntermediateDirectories: true)
+        let ok = voiceID(1), bad = voiceID(2), long = voiceID(3)
+        try Data("1048576\n".utf8).write(to: acks.dir.appendingPathComponent(ok))
+        try Data("12; rm -rf".utf8).write(to: acks.dir.appendingPathComponent(bad))
+        try Data(String(repeating: "9", count: 40).utf8).write(to: acks.dir.appendingPathComponent(long))
+        #expect(acks.got(ok) == 1_048_576)
+        #expect(acks.got(bad) == nil)
+        #expect(acks.got(long) == nil)
+        #expect(acks.got(voiceID(4)) == nil, "never said")
+        #expect(acks.got("../\(ok)") == nil, "only an outbox id names a file")
+        acks.clear(ok)
+        #expect(acks.got(ok) == nil)
+        acks.clearAll()
+        #expect(!FileManager.default.fileExists(atPath: acks.dir.path))
+    }
+
+    @Test func theAckerSendsTheNewestNumberOnlyWhenTheShimTakesIt() async throws {
+        let sent = Commands()
+        let acker = FileAcker(interval: 0.2) { command in
+            sent.add(command)
+            return true
+        }
+        acker.tell(voice: voiceID(1), got: 10)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(sent.all.isEmpty, "an old shim gets nothing")
+
+        acker.setEnabled(true)
+        for got in [100, 200, 300] as [Int64] { acker.tell(voice: voiceID(1), got: got) }
+        acker.tell(voice: "not-an-id", got: 1)
+        try await Task.sleep(for: .milliseconds(150))
+        acker.tell(voice: voiceID(1), got: 400)
+        let last = FileAcker.command(voice: voiceID(1), got: 400)
+        for _ in 0..<60 where sent.all.last != last { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        let commands = sent.all
+        // The first number goes at once; the rest of the burst waits for the interval and only its newest goes.
+        #expect(commands.last == FileAcker.command(voice: voiceID(1), got: 400))
+        #expect(commands.count <= 3, "not one command per number: \(commands)")
+        #expect(!commands.contains { $0.contains("not-an-id") })
+        #expect(FileAcker.command(voice: voiceID(1), got: 300)
+            == #"sh -c '"$HOME/.ambient/bin/ambient-remote" ack --voice \#(voiceID(1)) --got 300'"#)
+        #expect(FileAcker.command(voice: voiceID(1), got: -1) == nil)
     }
 
     @Test func aChunkLineIsKnownByItsStart() {
@@ -927,7 +991,8 @@ private func scratch() -> AmbientPaths {
         all.remove(at: 2)
         all[2] = line(3, 1, .end(text: nil))
         let events = all.flatMap { short.receive($0, now: now) }
-        #expect(events == [.ended(id: voiceID(1))])
+        #expect(events.last == .ended(id: voiceID(1)))
+        #expect(!events.contains { if case .file = $0 { true } else { false } }, "never handed over short")
         #expect(short.cursor == 3)
     }
 
@@ -982,5 +1047,21 @@ private func scratch() -> AmbientPaths {
         #expect(kept.path == "/Users/me/Downloads/a.pdf")
         #expect(!FileManager.default.fileExists(atPath: library.audioURL(for: kept).path))
         #expect(again.received(from: daily.id) == [voiceID(1)], "a replay doesn't save it twice")
+    }
+}
+
+/// What an acker sent, from its own queue.
+private final class Commands: @unchecked Sendable {
+    private let lock = NSLock()
+    private var commands: [String] = []
+
+    func add(_ command: String) {
+        lock.lock(); defer { lock.unlock() }
+        commands.append(command)
+    }
+
+    var all: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return commands
     }
 }

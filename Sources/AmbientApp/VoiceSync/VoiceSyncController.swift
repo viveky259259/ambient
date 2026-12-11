@@ -56,6 +56,8 @@ final class VoiceSyncController: ObservableObject {
     @Published private(set) var destinations: [VoiceDestination] = []
     @Published private(set) var playing: String?
     @Published private(set) var copied: Copied?
+    /// Files on their way, either way, as far as they're shown: see `VoiceSyncController+Share`.
+    @Published var transfers: [Transfer] = []
 
     /// This Mac as other Macs see it.
     let hub: VoiceHub
@@ -100,12 +102,17 @@ final class VoiceSyncController: ObservableObject {
     var publishedTargets: ShareDrop.Targets?
     /// Files from the Share menu are going into the outbox.
     var sharing = false
+    /// Every file on its way, shown or not yet, and the timer that reads what the other Mac says of the ones sent.
+    var tracked: [Transfer] = []
+    var transferTimer: Timer?
+    let acks: FileAcks
 
     init(paths: AmbientPaths, prefs: Preferences) {
         self.paths = paths
         self.prefs = prefs
         library = VoiceLibrary(paths: paths)
         outbox = VoiceOutbox(dir: paths.voiceOutbox)
+        acks = FileAcks(outbox: paths.voiceOutbox)
         hub = VoiceHub.load(paths, name: Self.computerName())
     }
 
@@ -115,6 +122,8 @@ final class VoiceSyncController: ObservableObject {
         let outbox = self.outbox
         DispatchQueue.global(qos: .utility).async { outbox.tidy() }
         library.removeParts()
+        // What a file sent before this launch has reached isn't followed: nothing here knows those files any more.
+        acks.clearAll()
         voices = library.voices
         refreshDestinations()
         // Also looks for shares the extension finished, should its word not have reached this Mac's Ambient.
@@ -487,6 +496,9 @@ final class VoiceSyncController: ObservableObject {
                 }
             case let .ended(id):
                 incoming.removeAll { $0.id == id }
+                transferEnded(id)
+            case let .fileProgress(id, name, bytes, written):
+                fileProgress(id: id, name: name, bytes: bytes, written: written, from: machine)
             case let .clipboard(_, text, at):
                 receiveClipboard(text, at: at, from: machine)
             case let .file(file):
@@ -515,6 +527,7 @@ final class VoiceSyncController: ObservableObject {
         held.remove(id)
         try? library.forget(machine: id)
         incoming.removeAll { $0.from.id == id }
+        forgetTransfers(machine: id)
     }
 
     /// Purged: everything it sent goes too.
@@ -526,6 +539,7 @@ final class VoiceSyncController: ObservableObject {
             show("Couldn't delete the voices from \(id). \(error.localizedDescription)")
         }
         incoming.removeAll { $0.from.id == id }
+        forgetTransfers(machine: id)
         if arrival?.record.peer.id == id { dismissArrival() }
         voices = library.voices
     }

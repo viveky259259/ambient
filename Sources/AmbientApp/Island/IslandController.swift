@@ -146,6 +146,11 @@ final class IslandController {
                 self?.refresh()
             }
             .store(in: &cancellables)
+        // Whether a file is on its way picks the presentation; the wings follow how far it got themselves.
+        voice.$transfers.map(\.isEmpty).removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
         // Whether it's idle picks the presentation; the row follows the words and the level itself.
         dictation.$state.map { $0 != .idle }.removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -222,6 +227,8 @@ final class IslandController {
             next = .bloom(id)
         } else if !voice.incoming.isEmpty {
             next = .voiceIncoming
+        } else if !voice.transfers.isEmpty {
+            next = .transfer
         } else if IslandPolicy.isVisible(sessions, showWhileWorking: prefs.islandShowsWorking) {
             next = .collapsed
         } else {
