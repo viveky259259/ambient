@@ -9,6 +9,7 @@ import '../link/review_link.dart';
 import '../protocol/models.dart';
 import '../widgets/diff_view.dart';
 import '../widgets/notch_pill.dart';
+import 'chat_screen.dart';
 import 'queue_screen.dart';
 import 'review_screen.dart';
 
@@ -26,6 +27,9 @@ class _WebLayoutState extends State<WebLayout> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'WebLayout');
   String? _selectedReviewId;
   int _lastSelectedIndex = 0;
+
+  /// The chat open in the right pane in place of the selected review.
+  AgentSession? _openChat;
 
   ValueListenable<Outcome>? _markingOutcome;
   ValueListenable<Outcome>? _answerOutcome;
@@ -88,14 +92,34 @@ class _WebLayoutState extends State<WebLayout> {
     final reviews = widget.link.state.reviews;
     final idx = reviews.indexWhere((r) => r.id == review.id);
     setState(() {
+      _openChat = null;
       _selectedReviewId = review.id;
       if (idx >= 0) _lastSelectedIndex = idx;
     });
   }
 
+  void _showChat(AgentSession session) => setState(() => _openChat = session);
+
+  void _closeChat() {
+    if (_openChat == null) return;
+    setState(() => _openChat = null);
+    _focusNode.requestFocus();
+  }
+
+  /// The open chat as the Mac last described it, so its state and title stay current.
+  AgentSession? _currentChat() {
+    final open = _openChat;
+    if (open == null) return null;
+    for (final session in widget.link.state.sessions) {
+      if (session.id == open.id) return session;
+    }
+    return open;
+  }
+
   void _moveSelection(int delta) {
     final reviews = widget.link.state.reviews;
     if (reviews.isEmpty) return;
+    if (_openChat != null) setState(() => _openChat = null);
     final current = reviews.indexWhere((r) => r.id == _selectedReviewId);
     final base = current < 0 ? 0 : current;
     final target = (base + delta).clamp(0, reviews.length - 1);
@@ -215,6 +239,10 @@ class _WebLayoutState extends State<WebLayout> {
     }
 
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape && _openChat != null) {
+      _closeChat();
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.keyJ) {
       _moveSelection(1);
       return KeyEventResult.handled;
@@ -223,7 +251,8 @@ class _WebLayoutState extends State<WebLayout> {
       _moveSelection(-1);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.keyR) {
+    // R would mark a review that isn't on screen while a chat is open.
+    if (key == LogicalKeyboardKey.keyR && _openChat == null) {
       _markSelectedReviewed();
       return KeyEventResult.handled;
     }
@@ -258,6 +287,7 @@ class _WebLayoutState extends State<WebLayout> {
                 fallbackMac: widget.link.macName,
               );
               final selected = _selectedReview();
+              final chat = _currentChat();
 
               return Column(
                 children: [
@@ -277,14 +307,25 @@ class _WebLayoutState extends State<WebLayout> {
                             child: QueueContent(
                               link: widget.link,
                               embedded: true,
-                              selectedReviewId: selected?.id,
+                              selectedReviewId: chat == null
+                                  ? selected?.id
+                                  : null,
                               externalPromptBusy: _answerOutcome != null,
                               onSelectReview: _selectReview,
+                              onOpenChat: _showChat,
+                              selectedChatId: chat?.id,
                             ),
                           ),
                         ),
                         Expanded(
-                          child: selected == null
+                          child: chat != null
+                              ? ChatPane(
+                                  key: ValueKey(chat.id),
+                                  link: widget.link,
+                                  session: chat,
+                                  onClose: _closeChat,
+                                )
+                              : selected == null
                               ? Center(
                                   child: Text(
                                     'Nothing to review.',

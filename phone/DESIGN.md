@@ -74,3 +74,35 @@ block. Keys: J / K next and previous, R mark reviewed, A allow, D deny. Selected
   under the card's top edge.
 - Offline: the notch pill turns gray and reads "Studio offline · last seen 9:12".
 - Accessibility: every control has a label; hit targets ≥ 44 px; text scales with the system setting.
+
+## Chat (05 Chat, developer-first)
+
+A chat is read far more than it is answered, and read by someone checking what an agent *did*. It is laid out as a
+**flight recorder**, not a messenger: one reading column, every turn left-aligned, tool calls as quiet log lines.
+
+Design genome (the 11 pillars, resolved):
+
+| Pillar | Choice |
+| --- | --- |
+| Anchor | Flight recorder read under the signal lamp. Keywords: exact, calm, scannable |
+| Elements | Role rule (3 px bar, as the web's selected row), mono tool lines, code slabs, the mood lamp |
+| Core experience | Read, then one reply. Density 7/10 on the web, 5/10 on the phone. Zero taps to the latest turn; one key (Enter) to reply |
+| Topology | Web: the queue rail (420 px) stays; the chat opens in the right pane, reading column capped at 760 px. Phone: full screen |
+| Color | Ground 60 %, wash/rule 30 %, light 10 %: agent dot, mood lamp, amber only for a stale read |
+| Surface | Flat. 1 px rules, no shadows. Your turns sit on wash with an ink bar; the agent's on ground |
+| Geometry | Precision: radius 8 for code slabs and tool runs, 12 for the composer |
+| Motion | Tool runs open with `AnimatedSize`, 180 ms, `Cubic(0.22, 1, 0.36, 1)`. Nothing else moves |
+| Type | Speaker label 700 12 uppercase (tracking 0.06 em); body 400 15/22; JetBrains Mono 12.5/20 for tools and code |
+| Assets | None beyond the bundled Inter and JetBrains Mono and Material icons |
+| Platform | ≥ 44 px targets. Enter sends, Shift+Enter adds a line; Esc closes the web pane. Text stays selectable |
+
+Rules:
+
+- Consecutive lines from one speaker are one turn under one label ("You", "Claude Code") with its time.
+- Tool calls in a row are one run: up to two show as lines; more collapse to "6 tool calls · Bash ×3, Edit, Read",
+  with the latest call always visible under it, because that is what the agent is doing now.
+- Fenced code in a message becomes a code slab with a Copy button; `inline code` is set in mono. Nothing else is
+  parsed: a chat is text, not markup.
+- The header says whose chat, where, and its state with the mood lamp. When a later read fails, the messages stay and
+  an amber line says the chat couldn't be refreshed and when it was last read.
+- Scrolled up while new lines arrive, a "Latest" pill takes you back to the bottom.

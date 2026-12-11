@@ -67,6 +67,8 @@ class QueueContent extends StatelessWidget {
     this.embedded = false,
     this.selectedReviewId,
     this.externalPromptBusy = false,
+    this.onOpenChat,
+    this.selectedChatId,
   });
 
   final ReviewLink link;
@@ -74,6 +76,12 @@ class QueueContent extends StatelessWidget {
   final bool embedded;
   final String? selectedReviewId;
   final bool externalPromptBusy;
+
+  /// Opens a chat in place (the web's right pane). Null pushes the chat as a page of its own.
+  final ValueChanged<AgentSession>? onOpenChat;
+
+  /// The chat open in the web's right pane, shown selected.
+  final String? selectedChatId;
 
   void _openAskSheet(BuildContext context, Ask ask) {
     showModalBottomSheet<void>(
@@ -99,8 +107,14 @@ class QueueContent extends StatelessWidget {
   }
 
   /// Opens the chat as it is on the Mac, with a box at the bottom to message it.
-  Future<void> _openChat(BuildContext context, AgentSession session) =>
+  void _openChat(BuildContext context, AgentSession session) {
+    final open = onOpenChat;
+    if (open != null) {
+      open(session);
+    } else {
       showChat(context, link, session);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +159,7 @@ class QueueContent extends StatelessWidget {
                 _ChatsSection(
                   chats: chats,
                   horizontal: horizontal,
+                  selectedId: selectedChatId,
                   onOpen: (session) => _openChat(context, session),
                 ),
             ] else ...[
@@ -189,6 +204,7 @@ class QueueContent extends StatelessWidget {
                 _ChatsSection(
                   chats: chats,
                   horizontal: horizontal,
+                  selectedId: selectedChatId,
                   onOpen: (session) => _openChat(context, session),
                 ),
               if (reviews.isNotEmpty) ...[
@@ -234,10 +250,12 @@ class _ChatsSection extends StatefulWidget {
     required this.chats,
     required this.horizontal,
     required this.onOpen,
+    this.selectedId,
   });
 
   final List<AgentSession> chats;
   final double horizontal;
+  final String? selectedId;
   final ValueChanged<AgentSession> onOpen;
 
   @override
@@ -280,6 +298,7 @@ class _ChatsSectionState extends State<_ChatsSection> {
           ChatRow(
             session: visible[i],
             horizontalPadding: horizontal,
+            selected: visible[i].id == widget.selectedId,
             onTap: () => widget.onOpen(visible[i]),
           ),
         ],
