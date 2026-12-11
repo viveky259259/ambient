@@ -3,7 +3,8 @@
 #
 # Agent hooks call `emit`, which redacts the event and appends it to a private spool. The hub Mac dials
 # in over the user's own transport and runs `follow`, which streams the spool as JSON lines on stdout.
-# On a Mac running Ambient, `follow` also streams the voices its user recorded for that hub.
+# On a Mac running Ambient, `follow` also streams the voices its user recorded for that hub, and `ack` hears from the
+# hub how much of a file it has, so the Mac that sent it can show how far it got.
 # Nothing here listens on a port, runs as a daemon, needs root or talks to anything but this spool.
 #
 # Plain POSIX sh, reviewable as text. `emit` and `follow` need only awk and coreutils. `install` uses
@@ -12,9 +13,9 @@
 # Spec: docs/superpowers/specs/2026-10-28-remote-agents-design.md
 #       docs/superpowers/specs/2026-11-03-voice-sync-design.md (voices)
 
-AR_VERSION=1.0.7
+AR_VERSION=1.0.8
 AR_PROTO=1
-AR_CAPS=exit,title,heartbeat,voice
+AR_CAPS=exit,title,heartbeat,voice,ack
 
 LC_ALL=C
 export LC_ALL
@@ -995,8 +996,35 @@ cmd_status() {
         "$status_bytes" "$(spool_perms)" "$(hook_state claude)" "$(hook_state codex)"
 }
 
+# A hub that follows this machine says how much of a file from here it has: `--voice` is the file's id in the outbox and
+# `--got` the bytes there. Kept as acks/<voice>, one number and nothing else, for this machine's Ambient to show. Only
+# where Ambient keeps an outbox, since nothing else here sends files.
+cmd_ack() {
+    ack_voice=
+    ack_got=
+    while [ $# -gt 1 ]; do
+        case $1 in
+            --voice) ack_voice=$2; shift 2 ;;
+            --got) ack_got=$2; shift 2 ;;
+            *) echo "ambient-remote: unknown option $1" >&2; exit 64 ;;
+        esac
+    done
+    case $ack_voice in *[!0-9a-f]*) ack_voice= ;; esac
+    [ "${#ack_voice}" -eq 32 ] || { echo "ambient-remote: --voice takes a voice id" >&2; exit 64; }
+    case $ack_got in ''|*[!0-9]*) ack_got= ;; esac
+    [ -n "$ack_got" ] && [ "${#ack_got}" -le 18 ] || { echo "ambient-remote: --got takes a number" >&2; exit 64; }
+    [ -d "$AR_HOME/voice-sync" ] || exit 0
+    ack_dir=$AR_HOME/voice-sync/acks
+    ack_tmp=$ack_dir/.$ack_voice.$$
+    (umask 077 && mkdir -p "$ack_dir" && printf '%s\n' "$ack_got" > "$ack_tmp") && mv -f "$ack_tmp" "$ack_dir/$ack_voice" || {
+        rm -f "$ack_tmp"
+        exit 1
+    }
+}
+
 case ${1:-} in
     emit) shift; cmd_emit "$@"; exit 0 ;;
+    ack) shift; cmd_ack "$@" ;;
     follow) shift; cmd_follow "$@" ;;
     install) shift; cmd_install "$@" ;;
     uninstall) shift; cmd_uninstall "$@" ;;
@@ -1005,6 +1033,7 @@ case ${1:-} in
     version|--version) echo "ambient-remote $AR_VERSION (protocol $AR_PROTO)" ;;
     *)
         echo "usage: ambient-remote emit <claude|codex> | follow --since SEQ [--hub ID --hub-label NAME --voice-since N --voice-epoch] | status | identity | version"
+        echo "       ambient-remote ack --voice ID --got BYTES"
         echo "       ambient-remote install [--agents claude,codex] [--redaction metadata|standard|full]"
         echo "       ambient-remote uninstall"
         exit 64

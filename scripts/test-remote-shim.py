@@ -140,6 +140,13 @@ expect(read("epoch-change") == "hung up\n", f"with a new epoch, follow {read('ep
 unasked = [strict(line) for line in read("offsets-unasked").splitlines()]
 expect(unasked and unasked[0].get("voice") == 11 and "voiceEpoch" not in unasked[0], f"a hub that doesn't ask: {unasked[:1]}")
 
+expect("ack" in voices[0]["caps"].split(",") if voices else False, "the ack capability")
+expect(read("acks") == "ok 0\nagain 0\npath 64\ngot 64\nnone 64\n", f"ack's exit statuses: {read('acks')!r}")
+expect(read("ack-value") == "2097152\n", f"the ack holds the latest number: {read('ack-value')!r}")
+expect(read("ack-files") == "0" * 31 + "7\n", f"acks/ holds the one file and nothing half-written: {read('ack-files')!r}")
+expect(read("acks-perms") == "-rw-------\ndrwx------\n", f"acks are private: {read('acks-perms')!r}")
+expect(read("ack-bare") == "0 \n", f"no outbox, no acks folder: {read('ack-bare')!r}")
+
 for problem in problems:
     print(f"  {name}: {problem}")
 sys.exit(1 if problems else 0)

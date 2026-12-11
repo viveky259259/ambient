@@ -19,6 +19,8 @@ final class IslandViewModel: ObservableObject {
         case voice
         /// Another Mac is recording a voice for this one: shown in the wings.
         case voiceIncoming
+        /// A file is on its way to or from another Mac: which way and how far, in the wings.
+        case transfer
         /// Hovered: every session.
         case expanded
     }
@@ -86,7 +88,7 @@ final class IslandViewModel: ObservableObject {
         case .speech: return CGSize(width: max(collapsed, 360), height: h + 48)
         case .dictation: return CGSize(width: max(collapsed, 440), height: h + 48)
         case .voice: return CGSize(width: max(collapsed, 440), height: h + (voice.map(VoiceCard.height(for:)) ?? 52))
-        case .voiceIncoming: return CGSize(width: collapsed, height: h)
+        case .voiceIncoming, .transfer: return CGSize(width: collapsed, height: h)
         case .permission:
             let hintLines = permission?.ask.hintLines ?? 1
             // Dictation's row stays above the prompt, so what's being said can still be thrown away.

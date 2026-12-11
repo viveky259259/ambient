@@ -63,6 +63,45 @@ struct VoiceIncomingWings: View {
     }
 }
 
+/// A file on its way, to or from another Mac: which way, and how much of it is there. Hovering says which file.
+struct VoiceTransferWings: View {
+    @ObservedObject var voice: VoiceSyncController
+    let notchWidth: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        if let summary = VoiceSyncController.summary(voice.transfers) {
+            let sending = voice.transfers.allSatisfy { $0.direction == .sending }
+            // Sent, and the other Mac hasn't said yet how much it has.
+            let unheard = voice.transfers.allSatisfy { $0.direction == .sending && !$0.heard }
+            HStack(spacing: 0) {
+                Image(systemName: sending ? "arrow.up.doc.fill" : "arrow.down.doc.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.waiting.color)
+                    .frame(width: IslandViewModel.wing + 6)
+                Spacer(minLength: notchWidth - 12)
+                Group {
+                    if unheard {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .bold))
+                            .symbolEffect(.variableColor.iterative, options: .repeating)
+                    } else {
+                        Text(verbatim: "\(Int((summary.fraction * 100).rounded(.down)))%")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                    }
+                }
+                .foregroundStyle(Palette.waiting.color)
+                .frame(width: IslandViewModel.wing + 6)
+            }
+            .frame(height: height)
+            .contentShape(Rectangle())
+            .help(summary.label)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: summary.label))
+        }
+    }
+}
+
 /// Recording here: where it's going, how long, the level, the words so far, and Cancel or Send.
 private struct RecordingCard: View {
     let outgoing: VoiceSyncController.Outgoing

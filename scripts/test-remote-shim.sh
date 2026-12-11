@@ -288,6 +288,25 @@ check() {
     kill "$follower" 2> /dev/null || :
     wait "$follower" 2> /dev/null || :
 
+    # A hub says how much of a file it has: one number under acks/, private; nonsense is refused and writes nothing.
+    ack_voice=$(printf '%032d' 7)
+    {
+        rc=0; HOME=$home PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "$ack_voice" --got 1048576 2> /dev/null || rc=$?; echo "ok $rc"
+        rc=0; HOME=$home PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "$ack_voice" --got 2097152 2> /dev/null || rc=$?; echo "again $rc"
+        rc=0; HOME=$home PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "../$ack_voice" --got 1 2> /dev/null || rc=$?; echo "path $rc"
+        rc=0; HOME=$home PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "$ack_voice" --got "1;x" 2> /dev/null || rc=$?; echo "got $rc"
+        rc=0; HOME=$home PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "$ack_voice" 2> /dev/null || rc=$?; echo "none $rc"
+    } > "$home/acks" 2>&1
+    # The first ten columns only: macOS adds "@" or "+" for extended attributes and ACLs.
+    ls -l "$home/.ambient/voice-sync/acks" | awk 'NR > 1 { print substr($1, 1, 10) }' > "$home/acks-perms"
+    ls -la "$home/.ambient/voice-sync" | awk '$NF == "acks" { print substr($1, 1, 10) }' >> "$home/acks-perms"
+    cat "$home/.ambient/voice-sync/acks/$ack_voice" > "$home/ack-value" 2>&1 || :
+    ls -A "$home/.ambient/voice-sync/acks" > "$home/ack-files"
+    # Where Ambient keeps no outbox, there's nothing to say it to: no folder is made.
+    mkdir -p "$home/bare"
+    rc=0; HOME=$home/bare PATH=$path $shell "$home/.ambient/bin/ambient-remote" ack --voice "$ack_voice" --got 5 > /dev/null 2>&1 || rc=$?
+    echo "$rc $(ls -A "$home/bare")" > "$home/ack-bare"
+
     if python3 scripts/test-remote-shim.py "$home" "$name"; then
         echo "ok   $name"
     else

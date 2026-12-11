@@ -27,7 +27,7 @@ Common setup for these cases, unless a case says otherwise:
 
 **Expected**
 
-- The CLI prints, in order: *• Pairing devbox over ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes devbox…*, *Copied ambient-remote 1.0.7; checksum verified*, the shim's own install lines (e.g. *ok claude: hooks added to /home/…/.claude/settings.json*), *Paired devbox · level standard* and *Identity SHA256:…* (or *id:* and 32 hex digits on a machine without readable ssh host keys). Exit status 0.
+- The CLI prints, in order: *• Pairing devbox over ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes devbox…*, *Copied ambient-remote 1.0.8; checksum verified*, the shim's own install lines (e.g. *ok claude: hooks added to /home/…/.claude/settings.json*), *Paired devbox · level standard* and *Identity SHA256:…* (or *id:* and 32 hex digits on a machine without readable ssh host keys). Exit status 0.
 - With Codex hooks installed it also notes *Codex asks you to trust new hooks: run /hooks in Codex on that machine once.*
 - On the devbox: `ambient-remote` is `-rwx------`; `remote.conf` holds `redaction=standard`, `spool_max_bytes=5242880`, `spool_max_age=86400`; Claude Code's settings hold 14 hook commands mentioning `.ambient/bin/ambient-remote` and Codex's 11.
 - On the Mac: `machines.json` is `-rw-------` inside a `drwx------` folder; `ambient remote list` shows `devbox`, its transport, *no events yet* (or *seq N*) and the fingerprint on the next line.
@@ -601,7 +601,7 @@ Common setup for these cases, unless a case says otherwise:
 - **Type:** manual
 - **Covers:** `Sources/AmbientCore/Remote/RemoteLink.swift`, `Sources/AmbientApp/RemoteCoordinator.swift`, `Sources/AmbientApp/Settings/Panes/RemotePane.swift`
 - **Automated by:** none
-- **Needs:** a devbox paired by an older Ambient release (shim version below the app's 1.0.7)
+- **Needs:** a devbox paired by an older Ambient release (shim version below the app's 1.0.8)
 
 **Steps**
 
@@ -825,7 +825,7 @@ Common setup for these cases, unless a case says otherwise:
 
 **Expected**
 
-- Step 1 lists, with ✓: *Transport reaches devbox*, *Shim version 1.0.7*, *Shim checksum matches the app's*, *Identity matches the pinned SHA256:…*, *Spool is private: <size>, level standard*, *Claude Code: hooks installed*, *Codex: not on this machine*, and *Cursor is up to date at N* (or a warning *Cursor is N events behind*). It ends *Nothing is stopping this machine.* and exits 0.
+- Step 1 lists, with ✓: *Transport reaches devbox*, *Shim version 1.0.8*, *Shim checksum matches the app's*, *Identity matches the pinned SHA256:…*, *Spool is private: <size>, level standard*, *Claude Code: hooks installed*, *Codex: not on this machine*, and *Cursor is up to date at N* (or a warning *Cursor is N events behind*). It ends *Nothing is stopping this machine.* and exits 0.
 - Step 2 fails *Spool permissions are too open. They should be 0700 for folders and 0600 for files.*, ends *1 problem found.* and exits 1.
 - Step 3 prints *No paired machine is called 'nosuch'. Try `ambient remote list`.*
 

@@ -43,10 +43,45 @@ import Testing
     }
 
     @Test func theNoticeSaysWhatWentWhere() {
-        #expect(VoiceSyncController.sentNotice(files: ["a.pdf"], note: false, to: "Daily", online: true) == "Sent a.pdf to Daily")
+        #expect(VoiceSyncController.sentNotice(files: ["a.pdf"], note: false, to: "Daily", online: true) == "Sending a.pdf to Daily",
+                "on its way, not there yet")
         #expect(VoiceSyncController.sentNotice(files: ["a", "b"], note: true, to: "Daily", online: false)
             == "Daily gets 2 files and a note when it's back")
         #expect(VoiceSyncController.sentNotice(files: [], note: true, to: "Daily", online: true) == "Sent the note to Daily")
+    }
+
+    private func transfer(_ id: Int, _ direction: VoiceSyncController.Transfer.Direction, bytes: Int64 = 1_000,
+                          done: Int64 = 0, heard: Bool = false, since: Date = Date(), peer: MachineRef? = nil)
+        -> VoiceSyncController.Transfer {
+        VoiceSyncController.Transfer(id: String(format: "%032d", id), direction: direction, peer: peer ?? daily,
+                                     name: "file\(id).bin", bytes: bytes, done: done, heard: heard, since: since)
+    }
+
+    @Test func aFileSentShowsUntilTheOtherMacSaysAndThenAsFarAsItSays() {
+        let now = Date()
+        let new = transfer(1, .sending, since: now.addingTimeInterval(-30))
+        let quiet = transfer(2, .sending, since: now.addingTimeInterval(-600))
+        let moving = transfer(3, .sending, done: 400, heard: true, since: now.addingTimeInterval(-600))
+        let coming = transfer(4, .receiving, done: 10, since: now.addingTimeInterval(-600))
+        #expect(VoiceSyncController.shown([new, quiet, moving, coming], now: now).map(\.id) == [new, moving, coming].map(\.id),
+                "one the other Mac hasn't said anything of goes quiet after two minutes")
+
+        #expect(VoiceSyncController.summary([])  == nil)
+        #expect(VoiceSyncController.summary([new])?.label == "Sending file1.bin to Daily", "no percent before it's heard")
+        #expect(VoiceSyncController.summary([moving])?.label == "Sending file3.bin to Daily, 40%")
+        #expect(VoiceSyncController.summary([coming])?.label == "Receiving file4.bin from Daily, 1%")
+        let both = VoiceSyncController.summary([moving, transfer(5, .sending, bytes: 3_000, done: 3_000, heard: true)])
+        #expect(both?.label == "Sending 2 files, 85%")
+        #expect(both?.fraction == 0.85)
+        #expect(VoiceSyncController.summary([moving, coming])?.label == "Moving 2 files, 20%")
+    }
+
+    @Test func theWordOnArrivalSaysWhoHasWhat() {
+        let studio = MachineRef(id: "studio", label: "Studio")
+        #expect(VoiceSyncController.deliveredNotice([]) == nil)
+        #expect(VoiceSyncController.deliveredNotice([transfer(1, .sending)]) == "Daily has file1.bin")
+        #expect(VoiceSyncController.deliveredNotice([transfer(1, .sending), transfer(2, .sending)]) == "Daily has 2 files")
+        #expect(VoiceSyncController.deliveredNotice([transfer(1, .sending), transfer(2, .sending, peer: studio)]) == "2 files arrived")
     }
 
     @Test func aSharedFileGoesThroughTheOutboxInChunks() throws {
@@ -65,8 +100,9 @@ import Testing
             guard case let .voice(line) = try RemoteLineDecoder.decode(Data(raw)) else { continue }
             events += inbox.receive(line, now: Date())
         }
-        #expect(events.count == 1)
-        guard case let .file(file)? = events.first else { Issue.record("no file"); return }
+        guard case let .file(file)? = events.last else { Issue.record("no file"); return }
+        #expect(events.dropLast().allSatisfy { if case .fileProgress = $0 { true } else { false } }, "then nothing but progress")
+        #expect(sent.bytes == Int64(data.count))
         #expect(file.id == sent.id)
         #expect(file.name == "big.bin")
         #expect(try Data(contentsOf: file.url) == data)

@@ -40,6 +40,10 @@ struct IslandView: View {
             if let incoming = model.voice?.incoming.first {
                 VoiceIncomingWings(incoming: incoming, notchWidth: model.geometry.notchWidth, height: model.geometry.notchHeight)
             }
+        case .transfer:
+            if let voice = model.voice {
+                VoiceTransferWings(voice: voice, notchWidth: model.geometry.notchWidth, height: model.geometry.notchHeight)
+            }
         case .voice:
             VStack(spacing: 0) {
                 Color.clear.frame(height: model.geometry.notchHeight)
