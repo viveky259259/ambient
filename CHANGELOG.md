@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-12
+
 - **Dictate into any app.** Hold ⌃⌥D and talk, then let go: what you said is typed where the cursor is, in a
   browser, a native app, a terminal or an agent's chat box. A quick tap keeps it listening until you press again. The
   island shows the words as they're heard, and ✕ throws them away. They're recognized on this Mac. Password fields
