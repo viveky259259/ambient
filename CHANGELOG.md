@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Caramel-2 can read aloud.** A new choice in Settings › Voice & Sound › Read Aloud: Caramel-2, a free, open model
+  (Apache 2.0, by Cloudy) that sounds like a person talking, with a female and a male voice and six tones. *Set Up*
+  installs it in `~/.ambient/voice/caramel-2` (its code and the model, about 4 GB, each pinned to a fixed revision);
+  it needs Apple silicon, git and uv. It runs on this Mac, offline, and the model stays loaded between selections until
+  five idle minutes have passed. *Cleaner takes* makes four takes of each sentence and keeps the best.
+
 ## 0.11.0 — 2026-12-12
 
 - **Dictate into any app.** Hold ⌃⌥D and talk, then let go: what you said is typed where the cursor is, in a

@@ -6,20 +6,22 @@ import SwiftUI
 final class VoiceChooser {
     private let prefs: Preferences
     private let voicePack: VoicePackInstaller
+    private let caramel: CaramelInstaller
     private let speech: SpeechController
     private var window: NSWindow?
     private var completion: ((Bool) -> Void)?
 
-    init(prefs: Preferences, voicePack: VoicePackInstaller, speech: SpeechController) {
+    init(prefs: Preferences, voicePack: VoicePackInstaller, caramel: CaramelInstaller, speech: SpeechController) {
         self.prefs = prefs
         self.voicePack = voicePack
+        self.caramel = caramel
         self.speech = speech
     }
 
     func show(completion: @escaping (Bool) -> Void) {
         self.completion = completion
         if window == nil {
-            let view = VoiceChooserView(prefs: prefs, voicePack: voicePack,
+            let view = VoiceChooserView(prefs: prefs, voicePack: voicePack, caramel: caramel,
                                         onPreview: { [weak self] in self?.speech.preview($0) },
                                         onPlay: { [weak self] kind in self?.finish(kind) },
                                         onCancel: { [weak self] in self?.finish(nil) })
@@ -36,6 +38,7 @@ final class VoiceChooser {
             self.window = window
         }
         voicePack.refresh()
+        caramel.refresh()
         window?.center()
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
@@ -53,6 +56,7 @@ final class VoiceChooser {
 private struct VoiceChooserView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var voicePack: VoicePackInstaller
+    @ObservedObject var caramel: CaramelInstaller
     let onPreview: (SpeechEngineKind) -> Void
     let onPlay: (SpeechEngineKind) -> Void
     let onCancel: () -> Void
@@ -69,7 +73,7 @@ private struct VoiceChooserView: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
-            EngineSection(kind: kind, prefs: prefs, voicePack: voicePack, apiKey: $apiKey, loadedKey: $loadedKey)
+            EngineSection(kind: kind, prefs: prefs, voicePack: voicePack, caramel: caramel, apiKey: $apiKey, loadedKey: $loadedKey)
                 .frame(minHeight: 120, alignment: .topLeading)
             HStack {
                 Button("Preview") {
@@ -93,5 +97,5 @@ private struct VoiceChooserView: View {
         .onAppear { EngineSection.loadKey(prefs: prefs, into: $apiKey, loaded: $loadedKey) }
     }
 
-    private var ready: Bool { EngineSection.ready(kind, prefs: prefs, voicePack: voicePack, apiKey: apiKey) }
+    private var ready: Bool { EngineSection.ready(kind, prefs: prefs, voicePack: voicePack, caramel: caramel, apiKey: apiKey) }
 }
