@@ -23,13 +23,18 @@ public enum Dictation {
         case nothing
     }
 
-    /// What the shortcut does. `held` is how long it has been down, for a release.
-    public static func step(_ key: Key, listening: Bool, latched: Bool, held: TimeInterval) -> Step {
+    /// What the shortcut does. `held` is how long it has been down, for a release. `starting` is for the moment between
+    /// a press and listening beginning, while the microphone check answers.
+    public static func step(_ key: Key, listening: Bool, latched: Bool, held: TimeInterval,
+                            starting: Bool = false) -> Step {
         switch key {
         case .pressed:
+            if starting { return .nothing }
             if !listening { return .start }
             return latched ? .finish : .nothing
         case .released:
+            // Let go before it was listening: it hasn't heard anything to type yet, so it keeps on until the next press.
+            if starting, !listening { return latched ? .nothing : .latch }
             guard listening, !latched else { return .nothing }
             return held < tapSeconds ? .latch : .finish
         }
@@ -37,13 +42,58 @@ public enum Dictation {
 
     /// The transcript as it's typed: trimmed, with a space in front when it would otherwise run into the word before
     /// the cursor. `before` is the character there, when it's known.
-    public static func insertion(_ transcript: String, before: Character?) -> String? {
+    /// `continuing` is for words that follow others typed in the same dictation: they're joined by a space whatever the
+    /// field says, since many fields can't be read.
+    public static func insertion(_ transcript: String, before: Character?, continuing: Bool = false) -> String? {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
+        if continuing {
+            guard let first = text.first, !".,;:!?)]}".contains(first) else { return text }
+            return " " + text
+        }
         guard let before, !before.isWhitespace, !before.isNewline, !"([{\u{201C}\u{2018}\"'/".contains(before),
               let first = text.first, !".,;:!?)]}".contains(first) else { return text }
         return " " + text
     }
+
+    /// Which words to type while still listening. The recognizer keeps changing its mind about the last few words it
+    /// heard, and what's typed can't be taken back, so those are held until more follow, or until listening stops.
+    public struct Stream: Equatable, Sendable {
+        /// How many of the latest words wait.
+        public static let heldBack = 2
+
+        /// Words handed out so far.
+        public private(set) var typed = 0
+
+        public init() {}
+
+        /// The words that have settled since last asked, given everything heard so far.
+        public mutating func settled(in heard: String) -> String? {
+            let words = Self.words(heard)
+            return take(words, upTo: words.count - Self.heldBack)
+        }
+
+        /// What's left once listening has stopped and `final` is all there is.
+        public mutating func rest(of final: String) -> String? {
+            let words = Self.words(final)
+            return take(words, upTo: words.count)
+        }
+
+        /// Counted by position, not compared with what was typed: an earlier word the recognizer changed afterwards
+        /// stays as it was typed, and the words after it still follow in order.
+        private mutating func take(_ words: [Substring], upTo end: Int) -> String? {
+            guard end > typed else { return nil }
+            defer { typed = end }
+            return words[typed..<end].joined(separator: " ")
+        }
+
+        private static func words(_ text: String) -> [Substring] {
+            text.split(whereSeparator: { $0.isWhitespace || $0.isNewline })
+        }
+    }
+
+    /// How long to wait for the recognizer's last words after listening stops.
+    public static let lastWordsSeconds: TimeInterval = 1
 
     /// What Accessibility says of a text field: how long its text is, and where the selection is.
     public struct FieldState: Equatable, Sendable {

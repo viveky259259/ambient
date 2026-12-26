@@ -12,10 +12,11 @@ final class HotKey {
     private let id: UInt32
     private let action: () -> Void
     private let released: ((TimeInterval) -> Void)?
-    private var pressedAt: EventTime = 0
+    private var hold = KeyHold()
 
     /// `released` is called when the key comes back up, for a shortcut that's held, with how long it was down. That's
-    /// by the events' own times, so it's right even when the main thread was busy as they came.
+    /// by the events' own times, so it's right even when the main thread was busy as they came. The presses macOS
+    /// repeats while the key is held are dropped.
     init?(keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void, released: ((TimeInterval) -> Void)? = nil) {
         self.action = action
         self.released = released
@@ -35,10 +36,9 @@ final class HotKey {
             }
             let time = GetEventTime(event)
             if GetEventKind(event) == UInt32(kEventHotKeyReleased) {
-                let held = max(0, time - hotKey.pressedAt)
+                guard let held = hotKey.hold.release(at: time) else { return noErr }
                 DispatchQueue.main.async { hotKey.released?(held) }
-            } else {
-                hotKey.pressedAt = time
+            } else if hotKey.hold.press(at: time) {
                 DispatchQueue.main.async { hotKey.action() }
             }
             return noErr

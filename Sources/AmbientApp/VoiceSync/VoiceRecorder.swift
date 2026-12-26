@@ -103,9 +103,9 @@ final class VoiceRecorder: @unchecked Sendable {
                                                                queue: .main) { [weak self] _ in self?.onInterrupted() }
     }
 
-    /// Stops, then calls back once the last chunk is out and the transcript is final, or after two seconds of waiting for
-    /// it: with the transcript, if there is one, and the length in seconds.
-    func finish(_ done: @escaping (String?, Double) -> Void) {
+    /// Stops, then calls back once the last chunk is out and the transcript is final, or after `wait` seconds of waiting
+    /// for it: with the transcript, if there is one, and the length in seconds.
+    func finish(wait: TimeInterval = 2, _ done: @escaping (String?, Double) -> Void) {
         stopEngine()
         request?.endAudio()
         queue.async { [self] in
@@ -121,7 +121,7 @@ final class VoiceRecorder: @unchecked Sendable {
                 }
                 guard task != nil else { return deliver() }
                 transcribed = deliver
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
                     task?.cancel()
                     task = nil
                     deliver()
