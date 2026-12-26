@@ -86,6 +86,20 @@ import Testing
         #expect(stream.settled(in: "I have twenty one dogs and cats now please") == "and cats")
     }
 
+    /// The last words typed are the ones merged: what follows them is still typed, once.
+    @Test func theLastWordsTypedMergedSkipNothing() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "I have twenty one and cats") == "I have twenty one")
+        #expect(stream.settled(in: "I have 21 and cats now please") == "and cats")
+    }
+
+    /// A transcript that's shorter at the end, its last word typed one said earlier too: nothing typed comes again.
+    @Test func aShorterTranscriptEndingOnARepeatedWordRepeatsNothing() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "the cat and the dog ran") == "the cat and the")
+        #expect(stream.rest(of: "the cat and") == nil)
+    }
+
     /// A word said again, as "the" often is, isn't taken for the last one typed when it's further on.
     @Test func aRepeatedWordDoesNotSkipAhead() {
         var stream = Dictation.Stream()

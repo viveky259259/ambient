@@ -62,10 +62,12 @@ public enum Dictation {
         /// How many of the latest words wait.
         public static let heldBack = 2
 
-        /// The words handed out so far, as compared: lowercased, without punctuation.
-        private var typed: [String] = []
-        /// How far back from where the words handed out end their last few are looked for in a new transcript.
-        private static let reach = 3
+        /// The transcript last looked at, its words as compared (lowercased, without punctuation), and where in it the
+        /// words handed out end.
+        private var last: [String] = []
+        private var typedEnd = 0
+        /// The most words the changed stretch between two transcripts is lined up over; past that, counting will do.
+        private static let longestChange = 400
 
         public init() {}
 
@@ -82,29 +84,59 @@ public enum Dictation {
         }
 
         /// An earlier word the recognizer changed afterwards stays as it was typed, and the words after it still
-        /// follow in order: even when the change merged or split words ("twenty one" for "21"), since what follows is
-        /// found after the last words typed, not after as many words as were typed.
+        /// follow in order, once each: even when the change merged or split words ("21" for "twenty one"), since where
+        /// the typed words end is followed from one transcript to the next.
         private mutating func take(_ words: [Substring], upTo end: Int) -> String? {
-            let start = start(in: words)
-            guard end > start else { return nil }
-            typed += words[start..<end].map(Self.key)
+            let keys = words.map(Self.key)
+            let start = Self.follow(typedEnd, from: last, to: keys)
+            last = keys
+            guard end > start else {
+                typedEnd = start
+                return nil
+            }
+            typedEnd = end
             return words[start..<end].joined(separator: " ")
         }
 
-        /// Where the words not yet handed out begin in `words`: just after the last few typed, found as near as can be
-        /// to where counting alone puts them. Counting alone when they can't be found.
-        private func start(in words: [Substring]) -> Int {
-            let counted = typed.count
-            let keys = words.map(Self.key)
-            for length in stride(from: min(3, typed.count), through: 1, by: -1) where keys.count >= length {
-                let last = Array(typed.suffix(length))
-                let ends = (0...(keys.count - length)).filter { Array(keys[$0..<$0 + length]) == last }.map { $0 + length }
-                if let nearest = ends.min(by: { abs($0 - counted) < abs($1 - counted) }),
-                   abs(nearest - counted) <= Self.reach {
-                    return nearest
+        /// Where the place `boundary` in `old` is in `new`: lined up word by word, the fewest words added, dropped or
+        /// changed between them. Words added right at that place count as after it, so they're typed.
+        static func follow(_ boundary: Int, from old: [String], to new: [String]) -> Int {
+            // Mostly the transcripts are the same but for a few words: only the stretch between is lined up.
+            var same = 0
+            while same < old.count, same < new.count, old[same] == new[same] { same += 1 }
+            if boundary <= same { return boundary }
+            var sameEnd = 0
+            while sameEnd < old.count - same, sameEnd < new.count - same,
+                  old[old.count - 1 - sameEnd] == new[new.count - 1 - sameEnd] { sameEnd += 1 }
+            if boundary >= old.count - sameEnd { return new.count - (old.count - boundary) }
+            let a = Array(old[same..<(old.count - sameEnd)]), b = Array(new[same..<(new.count - sameEnd)])
+            guard a.count + b.count <= Self.longestChange else { return min(boundary, new.count) }
+            // cost[i][j]: the fewest changes from a[..<i] to b[..<j].
+            var cost = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
+            for i in 0...a.count { cost[i][0] = i }
+            for j in 0...b.count { cost[0][j] = j }
+            for i in stride(from: 1, through: a.count, by: 1) {
+                for j in stride(from: 1, through: b.count, by: 1) {
+                    cost[i][j] = min(cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
+                                     cost[i - 1][j] + 1, cost[i][j - 1] + 1)
                 }
             }
-            return counted
+            // Back from the end, the place is where the line-up crosses `target`, before any words added there.
+            let target = boundary - same
+            var (i, j) = (a.count, b.count)
+            var place = j
+            while i > 0 || j > 0 {
+                if i == target { place = j }
+                if i > 0, j > 0, cost[i][j] == cost[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1) {
+                    (i, j) = (i - 1, j - 1)
+                } else if i > 0, cost[i][j] == cost[i - 1][j] + 1 {
+                    i -= 1
+                } else {
+                    j -= 1
+                }
+            }
+            if i == target { place = j }
+            return same + place
         }
 
         private static func key(_ word: Substring) -> String {
