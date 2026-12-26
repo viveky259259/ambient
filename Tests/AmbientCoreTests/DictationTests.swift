@@ -100,6 +100,15 @@ import Testing
         #expect(stream.rest(of: "the cat and") == nil)
     }
 
+    /// The transcript falls short of the words typed for a moment, then has them again: none is typed twice.
+    @Test func wordsTypedThatDropOutAndComeBackAreNotTypedAgain() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "one two three four a b") == "one two three four")
+        #expect(stream.settled(in: "one two three") == nil)
+        #expect(stream.settled(in: "one two three four a b") == nil)
+        #expect(stream.settled(in: "one two three four a b c") == "a")
+    }
+
     /// A word said again, as "the" often is, isn't taken for the last one typed when it's further on.
     @Test func aRepeatedWordDoesNotSkipAhead() {
         var stream = Dictation.Stream()

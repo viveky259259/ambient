@@ -89,6 +89,9 @@ public enum Dictation {
         private mutating func take(_ words: [Substring], upTo end: Int) -> String? {
             let keys = words.map(Self.key)
             let start = Self.follow(typedEnd, from: last, to: keys)
+            // A transcript that stops short of words already typed, as it can for a moment, is passed over: what follows
+            // is lined up with the last one that had them, so they aren't typed again when they come back.
+            if start >= keys.count, keys.count < last.count { return nil }
             last = keys
             guard end > start else {
                 typedEnd = start
