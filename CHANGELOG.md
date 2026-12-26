@@ -13,6 +13,9 @@
 - **Letting go after holding ⌃⌥D stops dictation.** Held for longer than a moment, the keys repeat, and the hold was
   timed from the last repeat: letting go looked like a quick tap, so dictation stayed on and the last words of what you
   said waited for the next thing you said.
+
+## 0.11.0 — 2026-12-12
+
 - **Dictate into any app.** Hold ⌃⌥D and talk, then let go: what you said is typed where the cursor is, in a
   browser, a native app, a terminal or an agent's chat box. A quick tap keeps it listening until you press again. The
   island shows the words as they're heard, and ✕ stops it. They're recognized on this Mac. Password fields
