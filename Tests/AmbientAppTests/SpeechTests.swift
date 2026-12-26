@@ -83,14 +83,14 @@ private struct Boom: Error, Equatable {}
     @Test func macVoiceIsAlwaysReady() throws {
         let box = try AppSandbox()
         let pack = VoicePackInstaller(paths: box.paths)
-        #expect(EngineSection.ready(.mac, prefs: box.preferences(), voicePack: pack, apiKey: ""))
+        #expect(EngineSection.ready(.mac, prefs: box.preferences(), voicePack: pack, caramel: CaramelInstaller(paths: box.paths), apiKey: ""))
     }
 
     @Test func offlineVoiceNeedsItsPackInstalled() throws {
         let box = try AppSandbox()
         let pack = VoicePackInstaller(paths: box.paths)
         #expect(pack.status != .installed)
-        #expect(!EngineSection.ready(.kokoro, prefs: box.preferences(), voicePack: pack, apiKey: ""))
+        #expect(!EngineSection.ready(.kokoro, prefs: box.preferences(), voicePack: pack, caramel: CaramelInstaller(paths: box.paths), apiKey: ""))
     }
 
     @Test func onlineVoiceNeedsAKeyWhenTheProviderDoes() throws {
@@ -98,10 +98,19 @@ private struct Boom: Error, Equatable {}
         let prefs = box.preferences()
         let pack = VoicePackInstaller(paths: box.paths)
         prefs.onlineProvider = OnlineProvider.openAI.rawValue
-        #expect(!EngineSection.ready(.online, prefs: prefs, voicePack: pack, apiKey: ""))
-        #expect(EngineSection.ready(.online, prefs: prefs, voicePack: pack, apiKey: "sk-test"))
+        #expect(!EngineSection.ready(.online, prefs: prefs, voicePack: pack, caramel: CaramelInstaller(paths: box.paths), apiKey: ""))
+        #expect(EngineSection.ready(.online, prefs: prefs, voicePack: pack, caramel: CaramelInstaller(paths: box.paths), apiKey: "sk-test"))
         prefs.onlineProvider = OnlineProvider.custom.rawValue
-        #expect(EngineSection.ready(.online, prefs: prefs, voicePack: pack, apiKey: "") == !OnlineProvider.custom.needsKey)
+        #expect(EngineSection.ready(.online, prefs: prefs, voicePack: pack, caramel: CaramelInstaller(paths: box.paths), apiKey: "") == !OnlineProvider.custom.needsKey)
+    }
+
+    @Test func caramelNeedsItsSetupFinished() throws {
+        let box = try AppSandbox()
+        let caramel = CaramelInstaller(paths: box.paths)
+        #expect(caramel.status != .installed)
+        #expect(!EngineSection.ready(.caramel, prefs: box.preferences(), voicePack: VoicePackInstaller(paths: box.paths),
+                                     caramel: caramel, apiKey: ""))
+        #expect(caramel.folder.path.hasPrefix(box.paths.voice.path))
     }
 
     @Test func voicePackLivesUnderTheAmbientHome() throws {

@@ -11,12 +11,18 @@ public enum VoiceWire {
         public var text: String
         public var voice: String
         public var speed: Double
+        /// Caramel-2's tone (`normal`, `happy`…); left out for Kokoro.
+        public var tone: String?
+        /// How many takes Caramel-2 makes to keep the cleanest; left out for Kokoro.
+        public var bestOf: Int?
 
-        public init(id: String, text: String, voice: String, speed: Double) {
+        public init(id: String, text: String, voice: String, speed: Double, tone: String? = nil, bestOf: Int? = nil) {
             self.id = id
             self.text = text
             self.voice = voice
             self.speed = speed
+            self.tone = tone
+            self.bestOf = bestOf
         }
     }
 

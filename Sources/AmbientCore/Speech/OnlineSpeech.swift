@@ -1,14 +1,15 @@
 import Foundation
 import AmbientBase
 
-/// The three ways Ambient can read aloud.
+/// The ways Ambient can read aloud.
 public enum SpeechEngineKind: String, CaseIterable, Sendable {
-    case mac, kokoro, online
+    case mac, kokoro, caramel, online
 
     public var displayName: String {
         switch self {
         case .mac: "Mac voice"
         case .kokoro: "Offline model"
+        case .caramel: "Caramel-2"
         case .online: "Online model"
         }
     }

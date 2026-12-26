@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func speechEngineNames() {
-        #expect(SpeechEngineKind.allCases.map(\.displayName) == ["Mac voice", "Offline model", "Online model"])
+        #expect(SpeechEngineKind.allCases.map(\.displayName) == ["Mac voice", "Offline model", "Caramel-2", "Online model"])
     }
 
     @Test func onlineProviderDefaults() {

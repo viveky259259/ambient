@@ -5,6 +5,7 @@ import SwiftUI
 struct VoicePane: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var voicePack: VoicePackInstaller
+    @ObservedObject var caramel: CaramelInstaller
     @ObservedObject var speech: SpeechController
     @ObservedObject var shortcuts: ShortcutCenter
     @ObservedObject var dictationShortcuts: ShortcutCenter
@@ -45,12 +46,18 @@ struct VoicePane: View {
                     .fixedSize()
                 }
                 SettingsDivider()
-                EngineSection(kind: kind, prefs: prefs, voicePack: voicePack, apiKey: $apiKey, loadedKey: $loadedKey,
+                EngineSection(kind: kind, prefs: prefs, voicePack: voicePack, caramel: caramel, apiKey: $apiKey, loadedKey: $loadedKey,
                               asRows: true)
                 if kind == .kokoro, voicePack.status == .installed {
                     SettingsDivider()
                     SettingsRow(title: "Offline model", subtitle: voicePack.downloadSize + " on this Mac.") {
                         Button("Remove") { voicePack.remove() }.buttonStyle(.pill)
+                    }
+                }
+                if kind == .caramel, caramel.status == .installed {
+                    SettingsDivider()
+                    SettingsRow(title: "Caramel-2", subtitle: "Installed in \(caramel.folder.path). Speed doesn't change it.") {
+                        Button("Remove") { caramel.remove() }.buttonStyle(.pill)
                     }
                 }
             }
@@ -80,13 +87,14 @@ struct VoicePane: View {
                         }
                     }
                     .buttonStyle(.pill)
-                    .disabled(!EngineSection.ready(kind, prefs: prefs, voicePack: voicePack, apiKey: apiKey))
+                    .disabled(!EngineSection.ready(kind, prefs: prefs, voicePack: voicePack, caramel: caramel, apiKey: apiKey))
                 }
             }
         }
         .onAppear {
             EngineSection.loadKey(prefs: prefs, into: $apiKey, loaded: $loadedKey)
             voicePack.refresh()
+            caramel.refresh()
             accessGranted = SelectionReader.isTrusted
         }
         // Granted in System Settings, then back here.

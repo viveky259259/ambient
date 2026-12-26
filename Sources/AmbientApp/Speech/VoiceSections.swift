@@ -7,6 +7,7 @@ struct EngineSection: View {
     let kind: SpeechEngineKind
     @ObservedObject var prefs: Preferences
     @ObservedObject var voicePack: VoicePackInstaller
+    @ObservedObject var caramel: CaramelInstaller
     @Binding var apiKey: String
     /// What the Keychain held when the field was filled; a field still holding it is never saved back.
     @Binding var loadedKey: String
@@ -20,6 +21,7 @@ struct EngineSection: View {
             switch kind {
             case .mac: macVoice
             case .kokoro: offline
+            case .caramel: caramelCompact
             case .online: online
             }
         }
@@ -30,6 +32,7 @@ struct EngineSection: View {
         switch kind {
         case .mac: "Free and offline. Nothing leaves your Mac."
         case .kokoro: "Kokoro runs on your Mac. Natural, offline, and free after a one-time download."
+        case .caramel: "Caramel-2 runs on your Mac and sounds like a person talking. Offline and free; needs Apple silicon."
         case .online: "A service online reads the text you select, with your own key."
         }
     }
@@ -45,6 +48,8 @@ struct EngineSection: View {
             }
         case .kokoro:
             offlineRow
+        case .caramel:
+            caramelRows
         case .online:
             SettingsRow(title: "Service",
                         subtitle: "The text you select is sent to \(prefs.provider == .custom ? "your server" : prefs.provider.displayName).") {
@@ -94,6 +99,55 @@ struct EngineSection: View {
         case .installed:
             SettingsRow(title: "Voice") { kokoroPicker.labelsHidden() }
         }
+    }
+
+    @ViewBuilder private var caramelRows: some View {
+        switch caramel.status {
+        case .unsupported(let reason):
+            SettingsRow(title: "Caramel-2", subtitle: reason) { EmptyView() }
+        case .notInstalled, .needsTool, .failed:
+            SettingsRow(title: "Caramel-2", subtitle: Self.caramelSetupNote(caramel.status),
+                        subtitleStatus: caramel.status == .notInstalled ? .neutral : .error) {
+                Button("Set Up") { caramel.install() }.buttonStyle(.pillProminent)
+            }
+        case .installing(let step):
+            SettingsRow(title: "Caramel-2", subtitle: "\(step)…") {
+                HStack(spacing: Theme.Space.xs) {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { caramel.cancel() }.buttonStyle(.pill)
+                }
+            }
+        case .installed:
+            SettingsRow(title: "Voice") { caramelVoicePicker.labelsHidden() }
+            SettingsDivider()
+            SettingsRow(title: "Tone") { caramelTonePicker.labelsHidden() }
+            SettingsDivider()
+            SettingsToggleRow(title: "Cleaner takes",
+                              subtitle: "Makes four takes of each sentence and keeps the cleanest. About twice as slow.",
+                              isOn: $prefs.caramelCleanTakes)
+        }
+    }
+
+    /// What the Set Up row says: what it downloads, or why the last try stopped.
+    static func caramelSetupNote(_ status: CaramelInstaller.Status) -> String {
+        switch status {
+        case .needsTool(let message), .failed(let message): message
+        default: "Downloads the model (about 2.4 GB, \(Caramel.diskNeeded) in all) from GitHub and Hugging Face. Needs git and uv."
+        }
+    }
+
+    private var caramelVoicePicker: some View {
+        Picker("Voice", selection: $prefs.caramelVoice) {
+            ForEach(Caramel.voices) { Text($0.name).tag($0.id) }
+        }
+        .fixedSize()
+    }
+
+    private var caramelTonePicker: some View {
+        Picker("Tone", selection: $prefs.caramelTone) {
+            ForEach(Caramel.tones, id: \.self) { Text($0.capitalized).tag($0) }
+        }
+        .fixedSize()
     }
 
     private var macPicker: some View {
@@ -162,6 +216,32 @@ struct EngineSection: View {
         }
     }
 
+    private var caramelCompact: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(Self.summary(.caramel)).font(.callout).foregroundStyle(.secondary)
+            switch caramel.status {
+            case .unsupported(let reason):
+                Text(reason).font(.callout)
+            case .notInstalled, .needsTool, .failed:
+                if caramel.status != .notInstalled {
+                    Text(Self.caramelSetupNote(caramel.status)).font(.callout).foregroundStyle(.orange)
+                }
+                Button("Set Up (\(Caramel.diskNeeded))") { caramel.install() }
+            case .installing(let step):
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("\(step)…")
+                    Button("Cancel") { caramel.cancel() }
+                }
+            case .installed:
+                HStack {
+                    caramelVoicePicker
+                    caramelTonePicker
+                }
+            }
+        }
+    }
+
     private var online: some View {
         VStack(alignment: .leading, spacing: 6) {
             servicePicker
@@ -198,10 +278,12 @@ struct EngineSection: View {
     }
 
     /// Whether this engine can play right now.
-    static func ready(_ kind: SpeechEngineKind, prefs: Preferences, voicePack: VoicePackInstaller, apiKey: String) -> Bool {
+    static func ready(_ kind: SpeechEngineKind, prefs: Preferences, voicePack: VoicePackInstaller,
+                      caramel: CaramelInstaller, apiKey: String) -> Bool {
         switch kind {
         case .mac: true
         case .kokoro: voicePack.status == .installed
+        case .caramel: caramel.status == .installed
         case .online: !prefs.provider.needsKey || !apiKey.isEmpty
         }
     }

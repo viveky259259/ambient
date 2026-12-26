@@ -3,7 +3,7 @@
 Id prefix: `SPK-`
 
 Reading a selection aloud: the shortcut (⌥⎋ by default), *Read Selection Aloud* in the menu bar and *Services › Speak
-with Ambient*; the text it makes of markdown; the Mac voice, the offline Kokoro model and the online voices; the island's
+with Ambient*; the text it makes of markdown; the Mac voice, the offline Kokoro model, Caramel-2 and the online voices; the island's
 speaking row; ⏯ and headphone controls; and where an online voice's key is kept. Settings live under
 *Settings › Voice & Sound › Read Aloud*.
 
@@ -497,7 +497,7 @@ does, with one code example and a link to the AVFoundation docs".
 
 - **Priority:** P0
 - **Type:** manual
-- **Covers:** `Sources/AmbientApp/Speech/KokoroVoice.swift`, `Voice/**`
+- **Covers:** `Sources/AmbientApp/Speech/HelperVoice.swift`, `Voice/**`
 - **Automated by:** none
 - **Needs:** offline model installed; Wi-Fi off, or a network monitor watching Ambient and `ambient-voice`
 
@@ -516,7 +516,7 @@ does, with one code example and a link to the AVFoundation docs".
 
 - **Priority:** P2
 - **Type:** manual
-- **Covers:** `Sources/AmbientApp/Speech/KokoroVoice.swift`
+- **Covers:** `Sources/AmbientApp/Speech/HelperVoice.swift`
 - **Automated by:** none
 - **Needs:** offline model installed
 
@@ -537,7 +537,7 @@ does, with one code example and a link to the AVFoundation docs".
 
 - **Priority:** P2
 - **Type:** manual
-- **Covers:** `Sources/AmbientApp/Speech/KokoroVoice.swift`, `Sources/AmbientCore/Speech/VoiceWire.swift`, `Sources/AmbientApp/Speech/SpeechRow.swift`
+- **Covers:** `Sources/AmbientApp/Speech/HelperVoice.swift`, `Sources/AmbientCore/Speech/VoiceWire.swift`, `Sources/AmbientApp/Speech/SpeechRow.swift`
 - **Automated by:** `VoiceWireTests`
 - **Needs:** offline model installed
 
@@ -895,3 +895,50 @@ does, with one code example and a link to the AVFoundation docs".
   build/ambient-voice/ambient-voice` passes, and `build/ambient-voice/licenses/` and `THIRD_PARTY_NOTICES.md` are in it.
 - Step 2 prints *ok: N s of audio* with N at least 1.0, at 24 kHz.
 - Step 3's header line has an `error` field (`unknown voice xx`) and no frames follow.
+
+### SPK-044 · Setting up Caramel-2 from Settings
+
+- **Priority:** P1
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/Speech/CaramelInstaller.swift`, `Sources/AmbientCore/Speech/Caramel.swift`, `Sources/AmbientApp/Speech/VoiceSections.swift`, `Sources/AmbientApp/Settings/Panes/VoicePane.swift`
+- **Automated by:** `CaramelTests.installScriptPinsBothRevisionsAndQuotesTheFolder`, `CaramelTests.installedOnlyWithPythonCodeAndEveryWeight`, `EngineReadinessTests.caramelNeedsItsSetupFinished`
+- **Needs:** an Apple silicon Mac with about 4 GB free; git and uv from Homebrew; no `~/.ambient/voice/caramel-2` yet
+
+**Steps**
+
+1. Open Settings › Voice & Sound › Read Aloud and choose *Caramel-2*.
+2. Click *Set Up* and wait for it to finish.
+3. Run `git -C ~/.ambient/voice/caramel-2 rev-parse HEAD` and `~/.ambient/voice/caramel-2/.venv/bin/python -c "import scipy; print(scipy.__version__)"`.
+4. Click *Remove*. Then rename `uv` out of PATH (or try on a Mac without it), quit and reopen Ambient, and click *Set Up* again.
+
+**Expected**
+
+- Step 1 shows *Caramel-2* with a *Set Up* button and a note on the download size; *Try it* › *Preview* is disabled.
+- During step 2 the row shows each step (*Getting Caramel-2*, *Setting up Python*, *Downloading the model*) with a
+  *Cancel* button. When it ends, the row shows *Voice*, *Tone* and *Cleaner takes*, plus a *Remove* row.
+- Step 3 prints `f44268ee688ffb1d857c65905e0e35a5e5dd30f8` and `1.18.1`.
+- After *Remove* the folder is gone. Without uv the row says *Caramel-2 needs uv. Install it with Homebrew: brew install uv*.
+- On an Intel Mac the row reads *Caramel-2 needs a Mac with Apple silicon.* with no button.
+
+### SPK-045 · Reading aloud with Caramel-2 in each voice and tone
+
+- **Priority:** P1
+- **Type:** manual
+- **Covers:** `Sources/AmbientApp/Speech/HelperVoice.swift`, `Sources/AmbientCore/Speech/Caramel.swift`, `Sources/AmbientCore/Speech/VoiceWire.swift`, `Sources/AmbientApp/AppDelegate.swift`
+- **Automated by:** `CaramelTests.caramelRequestsCarryToneAndTakes`, `CaramelTests.helperKeepsStdoutForAudio`, `CaramelTests.unknownVoicesAndTonesFallBack`
+- **Needs:** Caramel-2 set up (SPK-044); Wi-Fi off
+
+**Steps**
+
+1. Choose *Caramel-2*, voice *Female*, tone *Normal*, and read a short selection with ⌥⎋.
+2. Change to *Male* and *Happy*, and read the same selection.
+3. Turn on *Cleaner takes* and read it again.
+4. Run `pgrep -fl caramel-ambient`, wait six minutes, and run it again.
+
+**Expected**
+
+- Each read plays in the chosen voice. The first after launch may take several seconds while the model loads.
+- Step 2 sounds like the male voice and warmer; step 3 takes about twice as long and is no worse.
+- Nothing goes online.
+- One `caramel-ambient.py` process runs after a read and none runs six minutes later. Its stderr is in
+  `~/.ambient/logs/caramel.log`.
