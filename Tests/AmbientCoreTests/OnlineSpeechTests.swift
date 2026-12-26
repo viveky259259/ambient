@@ -60,6 +60,6 @@ import Testing
 
     @Test func providerDefaults() {
         #expect(OnlineProvider.openAI.needsKey && OnlineProvider.elevenLabs.needsKey && !OnlineProvider.custom.needsKey)
-        #expect(SpeechEngineKind.allCases.map(\.displayName) == ["Mac voice", "Offline model", "Online model"])
+        #expect(SpeechEngineKind.allCases.map(\.displayName) == ["Mac voice", "Offline model", "Caramel-2", "Online model"])
     }
 }

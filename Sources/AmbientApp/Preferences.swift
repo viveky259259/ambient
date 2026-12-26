@@ -48,6 +48,12 @@ final class Preferences: ObservableObject {
     /// An `AVSpeechSynthesisVoice` identifier; empty for the system's default voice.
     @Published var macVoice: String { didSet { defaults.set(macVoice, forKey: "macVoice") } }
     @Published var kokoroVoice: String { didSet { defaults.set(kokoroVoice, forKey: "kokoroVoice") } }
+    /// A `Caramel.voices` id.
+    @Published var caramelVoice: String { didSet { defaults.set(caramelVoice, forKey: "caramelVoice") } }
+    /// One of `Caramel.tones`.
+    @Published var caramelTone: String { didSet { defaults.set(caramelTone, forKey: "caramelTone") } }
+    /// Four takes of each sentence, keeping the cleanest: about twice as slow as one.
+    @Published var caramelCleanTakes: Bool { didSet { defaults.set(caramelCleanTakes, forKey: "caramelCleanTakes") } }
     /// An `OnlineProvider` raw value.
     @Published var onlineProvider: String { didSet { defaults.set(onlineProvider, forKey: "onlineProvider") } }
     @Published var onlineVoice: String { didSet { defaults.set(onlineVoice, forKey: "onlineVoice") } }
@@ -159,6 +165,9 @@ final class Preferences: ObservableObject {
             "petSpecies": PetSpecies.blob.rawValue,
             "macVoice": "",
             "kokoroVoice": VoicePackManifest.current.defaultVoice,
+            "caramelVoice": Caramel.defaultVoice,
+            "caramelTone": Caramel.defaultTone,
+            "caramelCleanTakes": false,
             "onlineProvider": OnlineProvider.openAI.rawValue,
             "onlineVoice": OnlineProvider.openAI.defaultVoice,
             "onlineModel": OnlineProvider.openAI.defaultModel,
@@ -209,6 +218,9 @@ final class Preferences: ObservableObject {
         speechEngine = defaults.string(forKey: "speechEngine")
         macVoice = defaults.string(forKey: "macVoice") ?? ""
         kokoroVoice = defaults.string(forKey: "kokoroVoice") ?? VoicePackManifest.current.defaultVoice
+        caramelVoice = defaults.string(forKey: "caramelVoice") ?? Caramel.defaultVoice
+        caramelTone = defaults.string(forKey: "caramelTone") ?? Caramel.defaultTone
+        caramelCleanTakes = defaults.bool(forKey: "caramelCleanTakes")
         onlineProvider = defaults.string(forKey: "onlineProvider") ?? OnlineProvider.openAI.rawValue
         onlineVoice = defaults.string(forKey: "onlineVoice") ?? OnlineProvider.openAI.defaultVoice
         onlineModel = defaults.string(forKey: "onlineModel") ?? OnlineProvider.openAI.defaultModel

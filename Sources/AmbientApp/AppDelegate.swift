@@ -26,8 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var wallpaper: LivingWallpaper?
     private lazy var speech = SpeechController(prefs: prefs)
     private lazy var voicePack = VoicePackInstaller(paths: paths)
-    private lazy var voiceChooser = VoiceChooser(prefs: prefs, voicePack: voicePack, speech: speech)
-    private var kokoro: KokoroVoice?
+    private lazy var caramel = CaramelInstaller(paths: paths)
+    private lazy var voiceChooser = VoiceChooser(prefs: prefs, voicePack: voicePack, caramel: caramel, speech: speech)
+    private var kokoro: HelperVoice?
+    private var caramelVoice: HelperVoice?
     private var selectionService: SelectionService?
     private lazy var shortcuts = ShortcutCenter(prefs: prefs)
     private lazy var voiceSync = VoiceSyncController(paths: paths, prefs: prefs)
@@ -137,6 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.kokoro?.shutDown()
             self?.kokoro = nil
         }
+        caramel.onRemove = { [weak self] in
+            self?.speech.stop()
+            self?.caramelVoice?.shutDown()
+            self?.caramelVoice = nil
+        }
         self.selectionService = selectionService
 
         if !prefs.setupCompleted { showSetup() } else { askForNotificationsOnce() }
@@ -178,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         phone?.stop()
         server?.stop()
         kokoro?.shutDown()
+        caramelVoice?.shutDown()
         // The board's model runs in a process of its own, which would otherwise keep loading or generating.
         LocalModelRunner.stopAll()
     }
@@ -194,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if setupWindow == nil, let notifier, let wallpaper, let remote, let phone {
             let setup = SetupModel(paths: paths, notifier: notifier)
             let view = SettingsView(setup: setup, prefs: prefs, model: model, remote: remote, phone: phone, wallpaper: wallpaper,
-                                    speech: speech, voicePack: voicePack, shortcuts: shortcuts,
+                                    speech: speech, voicePack: voicePack, caramel: caramel, shortcuts: shortcuts,
                                     voiceSync: voiceSync, voiceShortcuts: voiceShortcuts, speaker: speaker, mic: mic,
                                     dictationShortcuts: dictationShortcuts,
                                     onDemo: { [weak self] in self?.playDemo() },
@@ -322,11 +330,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 throw SpeechFailure(message: "The offline voice isn't installed. Download it in Settings › Voice & Sound.",
                                     offerMacVoice: true)
             }
-            let engine = kokoro ?? KokoroVoice(helper: voicePack.helper, pack: voicePack.folder,
-                                               log: paths.logs.appendingPathComponent("voice.log"),
-                                               voice: prefs.kokoroVoice, speed: prefs.speechRate)
+            let launch = HelperVoice.Launch(
+                executable: voicePack.helper, arguments: [voicePack.folder.path],
+                log: paths.logs.appendingPathComponent("voice.log"),
+                notInstalled: "The offline voice isn't installed. Download it in Settings › Voice & Sound.",
+                name: "The offline voice")
+            let engine = kokoro ?? HelperVoice(launch, label: "kokoro", voice: prefs.kokoroVoice, speed: prefs.speechRate)
             engine.configure(voice: prefs.kokoroVoice, speed: prefs.speechRate)
             kokoro = engine
+            return engine
+        case .caramel:
+            caramel.refresh()
+            guard caramel.status == .installed else {
+                throw SpeechFailure(message: "Caramel-2 isn't set up. Set it up in Settings › Voice & Sound.",
+                                    offerMacVoice: true)
+            }
+            let script = paths.voice.appendingPathComponent("caramel-ambient.py")
+            let launch = HelperVoice.Launch(
+                executable: caramel.python, arguments: ["-I", script.path, caramel.folder.path],
+                log: paths.logs.appendingPathComponent("caramel.log"),
+                notInstalled: "Caramel-2 isn't set up. Set it up in Settings › Voice & Sound.",
+                name: "Caramel-2",
+                // Loading the model takes a while the first time; four takes of a long sentence, longer still.
+                requestTimeout: 120,
+                prepare: {
+                    try Data(Caramel.helperScript.utf8).write(to: script, options: .atomic)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: script.path)
+                })
+            let engine = caramelVoice ?? HelperVoice(launch, label: "caramel", voice: prefs.caramelVoice,
+                                                     speed: prefs.speechRate)
+            engine.configure(voice: Caramel.voice(prefs.caramelVoice), speed: prefs.speechRate,
+                             tone: Caramel.tone(prefs.caramelTone), bestOf: prefs.caramelCleanTakes ? 4 : 1)
+            caramelVoice = engine
             return engine
         }
     }

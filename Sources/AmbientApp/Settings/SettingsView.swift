@@ -12,6 +12,7 @@ struct SettingsView: View {
     let wallpaper: LivingWallpaper
     let speech: SpeechController
     let voicePack: VoicePackInstaller
+    let caramel: CaramelInstaller
     let shortcuts: ShortcutCenter
     let voiceSync: VoiceSyncController
     let voiceShortcuts: ShortcutCenter
@@ -138,7 +139,7 @@ struct SettingsView: View {
         case .voice:
             TabbedPane(pane: .voice, selection: $voiceTab) { tab in
                 switch tab {
-                case .readAloud: VoicePane(prefs: prefs, voicePack: voicePack, speech: speech, shortcuts: shortcuts,
+                case .readAloud: VoicePane(prefs: prefs, voicePack: voicePack, caramel: caramel, speech: speech, shortcuts: shortcuts,
                                            dictationShortcuts: dictationShortcuts)
                 case .voiceSync: VoiceSyncPane(voice: voiceSync, prefs: prefs, shortcuts: voiceShortcuts)
                 case .speaker: SpeakerPane(speaker: speaker, prefs: prefs, model: model)
