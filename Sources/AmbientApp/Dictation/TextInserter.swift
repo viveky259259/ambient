@@ -118,7 +118,7 @@ enum TextInserter {
                                   refused: @escaping () -> Bool = { false }, continuing: Bool = false,
                                   live: Bool = false, hands: Hands? = nil) async -> Route? {
         let hands = hands ?? .real(for: target)
-        if let route = check(transcript, refused, hands, offering: !live) { return route }
+        if let route = check(transcript, refused, hands, offering: !live, continuing: continuing) { return route }
         let before = continuing ? nil : hands.characterBeforeCursor()
         guard let text = Dictation.insertion(transcript, before: before, continuing: continuing) else { return nil }
         let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
@@ -139,7 +139,7 @@ enum TextInserter {
         let held = live && hands.modifiersDown()
         if held, hands.pressPasteToApp == nil { return .deferred }
         let route = await paste(text, transcript: transcript, refused: refused, offering: !live, held: held,
-                                hands: hands)
+                                continuing: continuing, hands: hands)
         log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
         return route
     }
@@ -147,12 +147,15 @@ enum TextInserter {
     /// Why the words can't be typed right now, if they can't: the cursor is in a password field, where they go
     /// nowhere, or it left the field they were for, and they go on the clipboard. Asked again after every wait, since
     /// the user can click elsewhere during one.
-    private static func check(_ transcript: String, _ refused: () -> Bool, _ hands: Hands, offering: Bool = true) -> Route? {
+    /// Words `continuing` others go on the clipboard with the space that joins them, to be pasted after those.
+    private static func check(_ transcript: String, _ refused: () -> Bool, _ hands: Hands, offering: Bool = true,
+                              continuing: Bool = false) -> Route? {
         if refused() || hands.secure() { return .refused }
         guard hands.stillFocused() else {
             guard offering else { return .clipboard }
-            return offer(transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard, refused: refused,
-                         hands: hands)
+            let text = continuing ? Dictation.insertion(transcript, before: nil, continuing: true) : nil
+            return offer(text ?? transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard,
+                         refused: refused, hands: hands)
         }
         return nil
     }
@@ -253,10 +256,10 @@ enum TextInserter {
 
     /// Presses ⌘V with `text` on the clipboard, then puts the clipboard back as it was.
     @MainActor private static func paste(_ text: String, transcript: String, refused: () -> Bool, offering: Bool,
-                                         held: Bool = false, hands: Hands) async -> Route {
+                                         held: Bool = false, continuing: Bool = false, hands: Hands) async -> Route {
         if !held { await hands.waitForModifiers() }
         // That wait, and the one for Accessibility before it, is long enough to click into another field.
-        if let route = check(transcript, refused, hands, offering: offering) { return route }
+        if let route = check(transcript, refused, hands, offering: offering, continuing: continuing) { return route }
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()

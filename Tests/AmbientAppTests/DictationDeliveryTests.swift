@@ -42,9 +42,9 @@ import Testing
     /// Hands that touch nothing: no other app's field, no key presses.
     private func hands(type: Dictation.Typed, during wait: @escaping () -> Void = {},
                        pasted: @escaping () -> Void = {}, focused: Bool = true, keysHeld: Bool = false,
-                       pastedToApp: (() -> Void)? = nil,
+                       pastedToApp: (() -> Void)? = nil, before: Character? = "d",
                        typed: @escaping (String) -> Void = { _ in }) -> TextInserter.Hands {
-        TextInserter.Hands(secure: { false }, stillFocused: { focused }, characterBeforeCursor: { "d" },
+        TextInserter.Hands(secure: { false }, stillFocused: { focused }, characterBeforeCursor: { before },
                            type: { text in
                                typed(text)
                                wait()
@@ -62,11 +62,26 @@ import Testing
         var typed: [String] = []
         let first = await TextInserter.insert("please send", into: anywhere, live: true,
                                               hands: hands(type: .inserted, typed: { typed.append($0) }))
+        // A field that can't say what's before the cursor: the space comes from following the first words.
         let next = await TextInserter.insert("the notes", into: anywhere, continuing: true, live: true,
-                                             hands: hands(type: .inserted, typed: { typed.append($0) }))
+                                             hands: hands(type: .inserted, before: nil, typed: { typed.append($0) }))
         #expect(first == .accessibility && next == .accessibility)
         // The first goes by the character before the cursor, the next by its place after the first.
         #expect(typed == [" please send", " the notes"])
+    }
+
+    /// The cursor left the field before the last words: they go on the clipboard with the space that joins them to
+    /// the words already typed, so pasting them back there doesn't run them together.
+    @Test func theLastWordsOnTheClipboardKeepTheirSpace() async {
+        let saved = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+        }
+        let route = await TextInserter.insert("the notes", into: anywhere, continuing: true,
+                                              hands: hands(type: .inserted, focused: false))
+        #expect(route == .clipboard)
+        #expect(NSPasteboard.general.string(forType: .string) == " the notes")
     }
 
     /// Holding the shortcut in an app that only takes pasting (Claude, browsers, terminals): ⌘V goes to that app

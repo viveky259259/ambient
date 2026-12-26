@@ -121,8 +121,9 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
   fields* for about five seconds.
 - Nothing is typed in the field, and the clipboard is unchanged.
 - The orange microphone dot in the menu bar never appears: nothing was recorded.
-- Within a second of the click in step 4 the island shows the same note and listening stops. Nothing is typed in either
-  field, and ⌘V pastes `before`: the sentence never reached the clipboard.
+- Within a second of the click in step 4 the island shows the same note and listening stops. Words already typed into
+  the ordinary field as you talked (all but the last two or so) stay there; nothing more is typed in it, nothing at all
+  in the password field, and ⌘V pastes `before`: none of the sentence reached the clipboard.
 - The same holds when the password field has the cursor only for a moment: repeat steps 3 and 4, but click straight back
   into the ordinary field. Listening has stopped, and nothing is typed there.
 
@@ -143,9 +144,13 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 **Expected**
 
-- After step 3 nothing is typed in either app, and the island shows *The cursor moved, so it's on the clipboard. Press ⌘V
-  to paste it.*
-- Step 4 pastes the sentence.
+- While you talk in step 2, TextEdit gets the sentence as it's heard, all but its last couple of words. Nothing is typed
+  in the other app.
+- After step 3 the island shows *The cursor moved, so the rest is on the clipboard. Press ⌘V to paste it.*, and nothing
+  more is typed in either app.
+- Step 4 pastes those last words, with a space in front, so pasted back after the words in TextEdit they complete the
+  sentence. (Said in one breath with the click straight after it, nothing may be typed yet: then the notice says *it's
+  on the clipboard* and step 4 pastes the whole sentence.)
 - The same happens when the click into the other field comes just after step 3's press, while the island shows
   *Typing…*.
 

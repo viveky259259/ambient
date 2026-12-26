@@ -71,6 +71,28 @@ import Testing
         #expect(stream.rest(of: "They're going to the shop now.") == "shop now.")
     }
 
+    /// The recognizer merges two words already typed into one: the word after them is still typed, once.
+    @Test func wordsMergedAfterTheyWereTypedSkipNothing() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "I have twenty one dogs and cats") == "I have twenty one dogs")
+        #expect(stream.settled(in: "I have 21 dogs and cats now please") == "and cats")
+        #expect(stream.rest(of: "I have 21 dogs and cats now, please.") == "now, please.")
+    }
+
+    /// The other way round: one word typed is split into two, and nothing already typed comes again.
+    @Test func aWordSplitAfterItWasTypedRepeatsNothing() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "I have 21 dogs and cats") == "I have 21 dogs")
+        #expect(stream.settled(in: "I have twenty one dogs and cats now please") == "and cats")
+    }
+
+    /// A word said again, as "the" often is, isn't taken for the last one typed when it's further on.
+    @Test func aRepeatedWordDoesNotSkipAhead() {
+        var stream = Dictation.Stream()
+        #expect(stream.settled(in: "send the notes to") == "send the")
+        #expect(stream.settled(in: "send the notes to the team today") == "notes to the")
+    }
+
     @Test func fewerWordsThanWereTypedAddsNothing() {
         var stream = Dictation.Stream()
         _ = stream.settled(in: "one two three four five")

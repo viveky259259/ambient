@@ -54,6 +54,8 @@ final class DictationController: ObservableObject {
     /// keys are held, or a password field. The cursor leaving the field only pauses it.
     private var liveStopped: TextInserter.Route?
     private var typing = false
+    /// Counts dictations, and ✕: words being typed for one that's over are typed nowhere.
+    private var session = 0
     private var typedAny = false
     private var afterTyping: (() -> Void)?
 
@@ -141,6 +143,7 @@ final class DictationController: ObservableObject {
         }
         noticeWork?.cancel()
         starting = false
+        session += 1
         self.recorder = recorder
         self.target = target
         peak = 0
@@ -198,12 +201,16 @@ final class DictationController: ObservableObject {
         waiting.append(words)
         guard !typing, let target else { return }
         typing = true
+        let session = session
         Task { @MainActor [weak self] in
-            tries: while let self, self.isBusy, self.liveStopped == nil, !self.waiting.isEmpty {
+            tries: while let self, self.session == session, self.isBusy, self.liveStopped == nil, !self.waiting.isEmpty {
                 let words = self.waiting.removeFirst()
+                // Stopped with ✕ during a wait in the insert: what it hasn't done yet, it doesn't do.
                 let route = await TextInserter.insert(words, into: target, refused: { [weak self] in
-                    self?.sawSecureInput() ?? true
+                    guard let self, self.session == session else { return true }
+                    return self.sawSecureInput()
                 }, continuing: self.typedAny, live: true)
+                guard self.session == session else { break }
                 if route == .accessibility || route == .paste { self.typedAny = true }
                 switch Self.liveStep(after: route) {
                 case .next:
@@ -221,7 +228,7 @@ final class DictationController: ObservableObject {
                     self.waiting = []
                 }
             }
-            guard let self else { return }
+            guard let self, self.session == session else { return }
             self.typing = false
             let after = self.afterTyping
             self.afterTyping = nil
@@ -270,7 +277,9 @@ final class DictationController: ObservableObject {
         // The field couldn't be trusted: the rest is offered, not typed where it might double up. (A cursor that left
         // the field is checked again by the insert below, which offers the words if it's still away.)
         if liveStopped == .unverified {
-            let route = TextInserter.offer(words, as: .unverified, refused: refused)
+            // Pasted after the words already typed, they need the space between.
+            let spaced = Dictation.insertion(words, before: nil, continuing: typedAny) ?? words
+            let route = TextInserter.offer(spaced, as: .unverified, refused: refused)
             stopWatching()
             return settle(route)
         }
@@ -298,6 +307,8 @@ final class DictationController: ObservableObject {
     /// Stops listening and types nothing more. Words already typed stay.
     func cancel() {
         guard isListening, let recorder else { return }
+        session += 1
+        typing = false
         stopTimer()
         stopWatching()
         waiting = []

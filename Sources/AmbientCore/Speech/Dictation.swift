@@ -62,8 +62,10 @@ public enum Dictation {
         /// How many of the latest words wait.
         public static let heldBack = 2
 
-        /// Words handed out so far.
-        public private(set) var typed = 0
+        /// The words handed out so far, as compared: lowercased, without punctuation.
+        private var typed: [String] = []
+        /// How far back from where the words handed out end their last few are looked for in a new transcript.
+        private static let reach = 3
 
         public init() {}
 
@@ -79,12 +81,35 @@ public enum Dictation {
             return take(words, upTo: words.count)
         }
 
-        /// Counted by position, not compared with what was typed: an earlier word the recognizer changed afterwards
-        /// stays as it was typed, and the words after it still follow in order.
+        /// An earlier word the recognizer changed afterwards stays as it was typed, and the words after it still
+        /// follow in order: even when the change merged or split words ("twenty one" for "21"), since what follows is
+        /// found after the last words typed, not after as many words as were typed.
         private mutating func take(_ words: [Substring], upTo end: Int) -> String? {
-            guard end > typed else { return nil }
-            defer { typed = end }
-            return words[typed..<end].joined(separator: " ")
+            let start = start(in: words)
+            guard end > start else { return nil }
+            typed += words[start..<end].map(Self.key)
+            return words[start..<end].joined(separator: " ")
+        }
+
+        /// Where the words not yet handed out begin in `words`: just after the last few typed, found as near as can be
+        /// to where counting alone puts them. Counting alone when they can't be found.
+        private func start(in words: [Substring]) -> Int {
+            let counted = typed.count
+            let keys = words.map(Self.key)
+            for length in stride(from: min(3, typed.count), through: 1, by: -1) where keys.count >= length {
+                let last = Array(typed.suffix(length))
+                let ends = (0...(keys.count - length)).filter { Array(keys[$0..<$0 + length]) == last }.map { $0 + length }
+                if let nearest = ends.min(by: { abs($0 - counted) < abs($1 - counted) }),
+                   abs(nearest - counted) <= Self.reach {
+                    return nearest
+                }
+            }
+            return counted
+        }
+
+        private static func key(_ word: Substring) -> String {
+            let letters = word.lowercased().filter { $0.isLetter || $0.isNumber }
+            return letters.isEmpty ? word.lowercased() : letters
         }
 
         private static func words(_ text: String) -> [Substring] {
