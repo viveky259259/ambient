@@ -15,21 +15,24 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 - **Priority:** P0
 - **Type:** both
-- **Covers:** `Sources/AmbientApp/Dictation/DictationController.swift`, `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/Dictation/DictationRow.swift`, `Sources/AmbientCore/Speech/Dictation.swift`, `Sources/AmbientApp/Speech/HotKey.swift`, `Sources/AmbientApp/Speech/ShortcutCenter.swift`
-- **Automated by:** `DictationStepTests`, `DictationTextTests`
+- **Covers:** `Sources/AmbientApp/Dictation/DictationController.swift`, `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientApp/Dictation/DictationRow.swift`, `Sources/AmbientCore/Speech/Dictation.swift`, `Sources/AmbientApp/Speech/HotKey.swift`, `Sources/AmbientCore/Speech/KeyHold.swift`, `Sources/AmbientApp/Speech/ShortcutCenter.swift`
+- **Automated by:** `DictationStepTests`, `DictationTextTests`, `KeyHoldTests`
 - **Needs:** the shared setup
 
 **Steps**
 
 1. Click into the empty TextEdit document.
-2. Hold ⌃⌥D, say "Please send the notes to the whole team before lunch", and let go.
+2. Hold ⌃⌥D, say "Please send the notes to the whole team before lunch" (it takes a few seconds, well past the point
+   where held keys start to repeat), and let go.
 
 **Expected**
 
 - While the keys are held, the island shows a red microphone, a five-bar level meter that moves with your voice, and the
   words as they're heard (*Listening…* until the first word).
-- After letting go the island shows *Typing…* for at most about two seconds, then goes back to what it showed before.
-- The sentence is in the document, at the cursor, with nothing else added.
+- Words appear in the document while you're still talking, a couple of words behind your voice.
+- After letting go the island shows *Typing…* for at most about a second, the last words arrive, and the island goes
+  back to what it showed before. It does not stay listening, however long the keys were held.
+- The sentence is in the document, at the cursor, with single spaces between the words and nothing else added.
 - Console shows a line with the seconds, the peak level and the character count, then
   `N characters into com.apple.TextEdit via Accessibility`.
 - TextEdit stays the frontmost app throughout: Ambient never takes the keyboard.
@@ -52,7 +55,8 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 **Expected**
 
 - After step 2 the island keeps showing the microphone and the level meter, with no keys held.
-- After step 4 the sentence is typed in the document.
+- After step 4 the sentence is typed in the document, all of it, and the island stops listening: that one press
+  stops it, however quickly step 2's tap was let go.
 
 ### DCT-003 · Words are pasted where Accessibility can't type them
 
@@ -117,8 +121,9 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
   fields* for about five seconds.
 - Nothing is typed in the field, and the clipboard is unchanged.
 - The orange microphone dot in the menu bar never appears: nothing was recorded.
-- Within a second of the click in step 4 the island shows the same note and listening stops. Nothing is typed in either
-  field, and ⌘V pastes `before`: the sentence never reached the clipboard.
+- Within a second of the click in step 4 the island shows the same note and listening stops. Words already typed into
+  the ordinary field as you talked (all but the last two or so) stay there; nothing more is typed in it, nothing at all
+  in the password field, and ⌘V pastes `before`: none of the sentence reached the clipboard.
 - The same holds when the password field has the cursor only for a moment: repeat steps 3 and 4, but click straight back
   into the ordinary field. Listening has stopped, and nothing is typed there.
 
@@ -139,9 +144,13 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 **Expected**
 
-- After step 3 nothing is typed in either app, and the island shows *The cursor moved, so it's on the clipboard. Press ⌘V
-  to paste it.*
-- Step 4 pastes the sentence.
+- While you talk in step 2, TextEdit gets the sentence as it's heard, all but its last couple of words. Nothing is typed
+  in the other app.
+- After step 3 the island shows *The cursor moved, so the rest is on the clipboard. Press ⌘V to paste it.*, and nothing
+  more is typed in either app.
+- Step 4 pastes those last words, with a space in front, so pasted back after the words in TextEdit they complete the
+  sentence. (Said in one breath with the click straight after it, nothing may be typed yet: then the notice says *it's
+  on the clipboard* and step 4 pastes the whole sentence.)
 - The same happens when the click into the other field comes just after step 3's press, while the island shows
   *Typing…*.
 
@@ -160,7 +169,7 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 
 **Expected**
 
-- The row goes away at once and nothing is typed.
+- The row goes away at once. The words typed before the click stay, and nothing more is typed.
 - TextEdit is still the frontmost app, with its cursor where it was.
 - The orange microphone dot in the menu bar goes out within a few seconds.
 
@@ -287,3 +296,30 @@ Console for every case: `log stream --predicate 'subsystem == "com.viveky259259.
 - After step 4 the sentence is in the message box, and the console shows `via paste`.
 - Step 5 pastes whatever the other Mac's clipboard held before: neither `local only` nor the dictated sentence arrived.
 - Step 6 pastes `shared`: sharing itself still works.
+
+### DCT-014 · Words are typed while you talk
+
+- **Priority:** P0
+- **Type:** both
+- **Covers:** `Sources/AmbientApp/Dictation/DictationController.swift`, `Sources/AmbientApp/Dictation/TextInserter.swift`, `Sources/AmbientCore/Speech/Dictation.swift`, `Sources/AmbientApp/VoiceSync/VoiceRecorder.swift`
+- **Automated by:** `DictationStreamTests`, `DictationDeliveryTests`
+- **Needs:** the shared setup; Claude's desktop app or a browser with a text field
+
+**Steps**
+
+1. Click into the empty TextEdit document. Hold ⌃⌥D and say, at an even pace, "The quick brown fox jumps over the lazy
+   dog and then runs back home before it gets dark". Keep holding for two seconds after the last word, then let go.
+2. Click into the message box of Claude's desktop app (or a text field on a web page). Tap ⌃⌥D so it keeps listening,
+   say the same sentence, wait two seconds, and press ⌃⌥D again.
+3. In the same box, hold ⌃⌥D, say the sentence, and let go.
+
+**Expected**
+
+- In step 1 the first words are in the document within about two seconds of being said, and more follow as you talk.
+  While you hold after the last word, all but the last two words are there; they arrive within about a second of
+  letting go.
+- In step 2 the words arrive in the box as you talk, in the same way, and the last ones at the second press. Console
+  shows `via paste` several times.
+- In step 3 the words arrive as you talk while the keys are held, as in step 2: ⌘V goes to the app by itself, so the
+  held ⌃⌥ aren't added to it. No ⌃⌥⌘V shortcut fires in the app, and the clipboard is back as it was afterwards.
+- In every step the sentence is there once, in order, with single spaces between the words.

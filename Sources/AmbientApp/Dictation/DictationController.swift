@@ -32,6 +32,8 @@ final class DictationController: ObservableObject {
     private var recorder: VoiceRecorder?
     private var target: TextInserter.Target?
     private var latched = false
+    /// Pressed, and waiting for the microphone check before listening: a release now still counts.
+    private var starting = false
     /// The loudest the microphone got while listening: nothing at all means it gave no sound, not that nobody spoke.
     private var peak: Float = 0
     private var limitTimer: Timer?
@@ -41,6 +43,21 @@ final class DictationController: ObservableObject {
     var secureInput: () -> Bool = { TextInserter.isSecureInputOn }
     private static let passwordNotice = "Dictation is off in password fields"
     private var noticeWork: DispatchWorkItem?
+
+    // Typing while listening.
+    private var stream = Dictation.Stream()
+    /// Settled words waiting their turn to be typed.
+    private var waiting: [String] = []
+    /// Words that couldn't be typed as they came, kept for when listening stops.
+    private var kept: [String] = []
+    /// Why typing as they come stopped, once it has: the field couldn't be trusted, the words need pasting while the
+    /// keys are held, or a password field. The cursor leaving the field only pauses it.
+    private var liveStopped: TextInserter.Route?
+    private var typing = false
+    /// Counts dictations, and ✕: words being typed for one that's over are typed nowhere.
+    private var session = 0
+    private var typedAny = false
+    private var afterTyping: (() -> Void)?
 
     init(prefs: Preferences) {
         self.prefs = prefs
@@ -54,12 +71,12 @@ final class DictationController: ObservableObject {
     // MARK: - The shortcut
 
     func keyDown() {
-        act(Dictation.step(.pressed, listening: isListening, latched: latched, held: 0))
+        act(Dictation.step(.pressed, listening: isListening, latched: latched, held: 0, starting: starting))
     }
 
     /// `held` is how long the key was down.
     func keyUp(held: TimeInterval) {
-        act(Dictation.step(.released, listening: isListening, latched: latched, held: held))
+        act(Dictation.step(.released, listening: isListening, latched: latched, held: held, starting: starting))
     }
 
     private func act(_ step: Dictation.Step) {
@@ -86,6 +103,8 @@ final class DictationController: ObservableObject {
             return show("Dictation needs speech recognition on this Mac. Turn on Dictation in System Settings › Keyboard.")
         }
         // The system's prompts take the keyboard, so the first press only asks; the next one listens.
+        latched = false
+        starting = true
         let undecided = VoiceSyncController.microphoneAllowed == nil || VoiceSyncController.speechAllowed == nil
         VoiceSyncController.askForMicrophone { [weak self] microphone in
             guard let self else { return }
@@ -110,6 +129,7 @@ final class DictationController: ObservableObject {
         recorder.onText = { [weak self] text in
             guard let self, self.isListening else { return }
             self.state = .listening(text)
+            if let words = self.stream.settled(in: text) { self.type(words) }
         }
         recorder.onLevel = { [weak self] level in
             self?.level = level
@@ -122,10 +142,17 @@ final class DictationController: ObservableObject {
             return show((error as? VoiceRecorderError)?.message ?? error.localizedDescription)
         }
         noticeWork?.cancel()
+        starting = false
+        session += 1
         self.recorder = recorder
         self.target = target
-        latched = false
         peak = 0
+        stream = Dictation.Stream()
+        waiting = []
+        kept = []
+        liveStopped = nil
+        typedAny = false
+        afterTyping = nil
         state = .listening("")
         limitTimer = Timer.scheduledTimer(withTimeInterval: Dictation.maxSeconds, repeats: false) { [weak self] _ in
             self?.finish()
@@ -146,43 +173,147 @@ final class DictationController: ObservableObject {
         secure.observe(secureInput())
     }
 
-    /// Stops listening and types what was said.
+    // MARK: - Typing as the words come
+
+    /// What typing as the words come does after one try.
+    enum LiveStep: Equatable {
+        /// Typed, or nothing to type: on to the next words.
+        case next
+        /// The cursor is out of the field for now, as when a notification or another app takes it for a moment: these
+        /// words wait, and are tried again with the next ones, or at the end.
+        case later
+        /// No more typing as they come: these and the rest are delivered when listening stops.
+        case stop
+    }
+
+    static func liveStep(after route: TextInserter.Route?) -> LiveStep {
+        switch route {
+        case .accessibility, .paste, nil: .next
+        case .clipboard: .later
+        case .unverified, .deferred, .refused: .stop
+        }
+    }
+
+    /// Types `words` where the cursor is, after any still waiting. Once typing as they come has stopped, they're kept
+    /// for the end.
+    private func type(_ words: String) {
+        guard liveStopped == nil else { return kept.append(words) }
+        waiting.append(words)
+        guard !typing, let target else { return }
+        typing = true
+        let session = session
+        Task { @MainActor [weak self] in
+            tries: while let self, self.session == session, self.isBusy, self.liveStopped == nil, !self.waiting.isEmpty {
+                let words = self.waiting.removeFirst()
+                // Stopped with ✕ during a wait in the insert: what it hasn't done yet, it doesn't do.
+                let route = await TextInserter.insert(words, into: target, refused: { [weak self] in
+                    guard let self, self.session == session else { return true }
+                    return self.sawSecureInput()
+                }, continuing: self.typedAny, live: true)
+                guard self.session == session else { break }
+                if route == .accessibility || route == .paste { self.typedAny = true }
+                switch Self.liveStep(after: route) {
+                case .next:
+                    break
+                case .later:
+                    // Nothing was typed or copied. If the cursor never comes back, the end puts these on the clipboard.
+                    self.waiting.insert(words, at: 0)
+                    self.log.notice("dictation: the cursor left the field; waiting for it to come back")
+                    break tries
+                case .stop:
+                    // Nothing was copied: these and the words still to come are delivered when listening stops.
+                    self.liveStopped = route
+                    self.kept.append(words)
+                    self.kept.append(contentsOf: self.waiting)
+                    self.waiting = []
+                }
+            }
+            guard let self, self.session == session else { return }
+            self.typing = false
+            let after = self.afterTyping
+            self.afterTyping = nil
+            after?()
+        }
+    }
+
+    /// Stops listening and types what's left of what was said.
     func finish() {
         guard isListening, let recorder, let target else { return }
         state = .finishing
         stopTimer()
         level = 0
-        recorder.finish { [weak self] text, seconds in
+        recorder.finish(wait: Dictation.lastWordsSeconds) { [weak self] text, seconds in
             guard let self, self.state == .finishing else { return }
             self.recorder = nil
-            self.target = nil
             let problem = recorder.recognitionError.map { String(describing: $0) } ?? "none"
             self.log.notice("dictation: \(seconds, format: .fixed(precision: 1)) s, peak level \(self.peak, format: .fixed(precision: 3)), \(text?.count ?? 0) characters, recognizer error: \(problem, privacy: .public)")
-            guard let text, Dictation.insertion(text, before: nil) != nil else {
-                self.stopWatching()
-                return self.show(Dictation.nothingHeard(peak: self.peak, input: Self.inputName()))
-            }
-            Task { @MainActor [weak self] in
-                let route = await TextInserter.insert(text, into: target, refused: { [weak self] in
-                    self?.sawSecureInput() ?? true
-                })
-                self?.stopWatching()
+            // Words still being typed go first.
+            let deliver = { [weak self] in
                 guard let self, self.state == .finishing else { return }
-                switch route {
-                case .clipboard: self.show("The cursor moved, so it's on the clipboard. Press ⌘V to paste it.")
-                case .unverified: self.show("Couldn't tell if that was typed. It's on the clipboard: press ⌘V if it's missing.")
-                case .refused: self.show(Self.passwordNotice)
-                default: self.state = .idle
-                }
+                self.deliver(text, into: target)
             }
+            if self.typing { self.afterTyping = deliver } else { deliver() }
         }
     }
 
-    /// Stops listening and types nothing.
+    /// Listening has stopped and `final` is everything that was heard: types the words that haven't been.
+    private func deliver(_ final: String?, into target: TextInserter.Target) {
+        self.target = nil
+        kept.append(contentsOf: waiting)
+        waiting = []
+        if let rest = stream.rest(of: final ?? "") { kept.append(rest) }
+        let words = kept.joined(separator: " ")
+        kept = []
+        let refused: () -> Bool = { [weak self] in self?.sawSecureInput() ?? true }
+        guard liveStopped != .refused else {
+            stopWatching()
+            return show(Self.passwordNotice)
+        }
+        guard Dictation.insertion(words, before: nil) != nil else {
+            stopWatching()
+            // Everything was typed as it came, or there was nothing to type.
+            return typedAny ? (state = .idle) : show(Dictation.nothingHeard(peak: peak, input: Self.inputName()))
+        }
+        // The field couldn't be trusted: the rest is offered, not typed where it might double up. (A cursor that left
+        // the field is checked again by the insert below, which offers the words if it's still away.)
+        if liveStopped == .unverified {
+            // Pasted after the words already typed, they need the space between.
+            let spaced = Dictation.insertion(words, before: nil, continuing: typedAny) ?? words
+            let route = TextInserter.offer(spaced, as: .unverified, refused: refused)
+            stopWatching()
+            return settle(route)
+        }
+        Task { @MainActor [weak self] in
+            let route = await TextInserter.insert(words, into: target, refused: refused, continuing: self?.typedAny ?? false)
+            self?.stopWatching()
+            guard let self, self.state == .finishing else { return }
+            self.settle(route)
+        }
+    }
+
+    /// Says where the last words went, when that wasn't the field.
+    private func settle(_ route: TextInserter.Route?) {
+        let what = typedAny ? "the rest is" : "it's"
+        switch route {
+        case .clipboard: show("The cursor moved, so \(what) on the clipboard. Press ⌘V to paste it.")
+        case .unverified:
+            show(typedAny ? "Couldn't tell if the rest was typed. It's on the clipboard: press ⌘V if it's missing."
+                          : "Couldn't tell if that was typed. It's on the clipboard: press ⌘V if it's missing.")
+        case .refused: show(Self.passwordNotice)
+        default: state = .idle
+        }
+    }
+
+    /// Stops listening and types nothing more. Words already typed stay.
     func cancel() {
         guard isListening, let recorder else { return }
+        session += 1
+        typing = false
         stopTimer()
         stopWatching()
+        waiting = []
+        kept = []
+        afterTyping = nil
         level = 0
         self.recorder = nil
         target = nil
@@ -214,6 +345,8 @@ final class DictationController: ObservableObject {
     /// Shows `message` in the island for a few seconds.
     func show(_ message: String) {
         log.notice("dictation: \(message, privacy: .public)")
+        // It didn't start after all, or the first press only asked for permission.
+        starting = false
         let shown = State.notice(message)
         state = shown
         noticeWork?.cancel()

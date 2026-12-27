@@ -21,6 +21,9 @@ enum TextInserter {
         /// The field changed as they were typed, but not provably by them, so they're on the clipboard in case
         /// they're missing: pasting could have typed them twice.
         case unverified
+        /// Typed live, they'd need pasting while the shortcut's keys are still held, with no app to send ⌘V to by
+        /// itself: they wait until the keys are up. Nothing was typed or copied.
+        case deferred
         /// The cursor is in a password field now: they went nowhere.
         case refused
     }
@@ -64,7 +67,12 @@ enum TextInserter {
         var type: @MainActor (String) async -> Dictation.Typed
         /// Waits for the shortcut's own keys to come up: they would turn ⌘V into ⌃⌥⌘V.
         var waitForModifiers: @MainActor () async -> Void
+        /// Any of ⌃ ⌥ ⇧ ⌘ is held now.
+        var modifiersDown: () -> Bool = { false }
         var pressPaste: () -> Void
+        /// Presses ⌘V in the target app alone, with only ⌘ on the key, so keys held down meanwhile aren't added to it.
+        /// Nil when there's no app to send it to.
+        var pressPasteToApp: (() -> Void)? = nil
 
         static func real(for target: Target) -> Hands {
             Hands(secure: { isSecure(TextInserter.target()) },
@@ -79,6 +87,7 @@ enum TextInserter {
                           try? await Task.sleep(nanoseconds: 25_000_000)
                       }
                   },
+                  modifiersDown: { !NSEvent.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty },
                   pressPaste: {
                       let source = CGEventSource(stateID: .combinedSessionState)
                       for down in [true, false] {
@@ -86,18 +95,32 @@ enum TextInserter {
                           event?.flags = .maskCommand
                           event?.post(tap: .cghidEventTap)
                       }
-                  })
+                  },
+                  pressPasteToApp: target.pid.map { pid in {
+                      // Sent to the app itself rather than through the keyboard, the event keeps the flags it's given:
+                      // the ⌃⌥ of a held shortcut aren't merged into it.
+                      for down in [true, false] {
+                          let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: down)
+                          event?.flags = .maskCommand
+                          event?.postToPid(pid)
+                      }
+                  } })
         }
     }
 
     /// Types `transcript` at the cursor, as long as it's still in `target`, the field it was dictated for. Nil when
     /// there was nothing to type.
-    /// `refused` says whether secure input has been on at any point since dictation started.
+    /// `refused` says whether secure input has been on at any point since dictation started. `continuing` is for
+    /// words that follow others typed in this dictation. `live` is for words typed while still listening: then
+    /// nothing is copied when they can't be typed, since more are coming and the caller keeps them for the end, and
+    /// they're never pasted while the shortcut's keys are held.
     @MainActor static func insert(_ transcript: String, into target: Target,
-                                  refused: @escaping () -> Bool = { false }, hands: Hands? = nil) async -> Route? {
+                                  refused: @escaping () -> Bool = { false }, continuing: Bool = false,
+                                  live: Bool = false, hands: Hands? = nil) async -> Route? {
         let hands = hands ?? .real(for: target)
-        if let route = check(transcript, refused, hands) { return route }
-        guard let text = Dictation.insertion(transcript, before: hands.characterBeforeCursor()) else { return nil }
+        if let route = check(transcript, refused, hands, offering: !live, continuing: continuing) { return route }
+        let before = continuing ? nil : hands.characterBeforeCursor()
+        guard let text = Dictation.insertion(transcript, before: before, continuing: continuing) else { return nil }
         let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
         switch await hands.type(text) {
         case .inserted:
@@ -105,13 +128,18 @@ enum TextInserter {
             return .accessibility
         case .unclear:
             // The wait for the field was long enough for the cursor to reach a password field.
-            let route = offer(text, as: .unverified, refused: refused, hands: hands)
+            let route: Route = live ? (refused() || hands.secure() ? .refused : .unverified)
+                                    : offer(text, as: .unverified, refused: refused, hands: hands)
             log.notice("dictation: \(text.count) characters for \(app, privacy: .public): \(route.rawValue, privacy: .public)")
             return route
         case .untouched:
             break
         }
-        let route = await paste(text, transcript: transcript, refused: refused, hands: hands)
+        // Holding the shortcut, ⌘V through the keyboard would come out as ⌃⌥⌘V: it goes to the app by itself instead.
+        let held = live && hands.modifiersDown()
+        if held, hands.pressPasteToApp == nil { return .deferred }
+        let route = await paste(text, transcript: transcript, refused: refused, offering: !live, held: held,
+                                continuing: continuing, hands: hands)
         log.notice("dictation: \(text.count) characters into \(app, privacy: .public) via \(route.rawValue, privacy: .public)")
         return route
     }
@@ -119,11 +147,15 @@ enum TextInserter {
     /// Why the words can't be typed right now, if they can't: the cursor is in a password field, where they go
     /// nowhere, or it left the field they were for, and they go on the clipboard. Asked again after every wait, since
     /// the user can click elsewhere during one.
-    private static func check(_ transcript: String, _ refused: () -> Bool, _ hands: Hands) -> Route? {
+    /// Words `continuing` others go on the clipboard with the space that joins them, to be pasted after those.
+    private static func check(_ transcript: String, _ refused: () -> Bool, _ hands: Hands, offering: Bool = true,
+                              continuing: Bool = false) -> Route? {
         if refused() || hands.secure() { return .refused }
         guard hands.stillFocused() else {
-            return offer(transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard, refused: refused,
-                         hands: hands)
+            guard offering else { return .clipboard }
+            let text = continuing ? Dictation.insertion(transcript, before: nil, continuing: true) : nil
+            return offer(text ?? transcript.trimmingCharacters(in: .whitespacesAndNewlines), as: .clipboard,
+                         refused: refused, hands: hands)
         }
         return nil
     }
@@ -223,11 +255,11 @@ enum TextInserter {
     // MARK: - Paste
 
     /// Presses ⌘V with `text` on the clipboard, then puts the clipboard back as it was.
-    @MainActor private static func paste(_ text: String, transcript: String, refused: () -> Bool,
-                                         hands: Hands) async -> Route {
-        await hands.waitForModifiers()
+    @MainActor private static func paste(_ text: String, transcript: String, refused: () -> Bool, offering: Bool,
+                                         held: Bool = false, continuing: Bool = false, hands: Hands) async -> Route {
+        if !held { await hands.waitForModifiers() }
         // That wait, and the one for Accessibility before it, is long enough to click into another field.
-        if let route = check(transcript, refused, hands) { return route }
+        if let route = check(transcript, refused, hands, offering: offering, continuing: continuing) { return route }
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
@@ -244,7 +276,7 @@ enum TextInserter {
         board.writeObjects([item])
         let ours = board.changeCount
 
-        hands.pressPaste()
+        if held, let pressPasteToApp = hands.pressPasteToApp { pressPasteToApp() } else { hands.pressPaste() }
         // The app reads the clipboard when it gets round to the key, so it stays ours for a moment.
         try? await Task.sleep(nanoseconds: 400_000_000)
         // Something copied meanwhile is newer than what was saved, and stays.

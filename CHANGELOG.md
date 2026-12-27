@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Dictation types as you talk.** Words used to arrive all at once, a moment after you let go. Now they're typed
+  as they're heard, a couple of words behind your voice, since the last words heard are the ones still likely to
+  change. Letting go types the rest, after at most a second. Where words have to be pasted (browsers, terminals,
+  Electron apps such as Claude), they come as you talk too, whether you tap or hold the keys. ✕ stops it and keeps
+  what's already typed.
+- **One press stops dictation after a tap.** A quick tap of ⌃⌥D could be let go before listening had begun, and then
+  the press meant to stop it only latched it on: it kept listening, and the last words of what you said waited for the
+  next thing you said.
+- **Letting go after holding ⌃⌥D stops dictation.** Held for longer than a moment, the keys repeat, and the hold was
+  timed from the last repeat: letting go looked like a quick tap, so dictation stayed on and the last words of what you
+  said waited for the next thing you said.
 - **Caramel-2 can read aloud.** A new choice in Settings › Voice & Sound › Read Aloud: Caramel-2, a free, open model
   (Apache 2.0, by Cloudy) that sounds like a person talking, with a female and a male voice and six tones. *Set Up*
   installs it in `~/.ambient/voice/caramel-2` (its code and the model, about 4 GB, each pinned to a fixed revision);
@@ -12,7 +23,7 @@
 
 - **Dictate into any app.** Hold ⌃⌥D and talk, then let go: what you said is typed where the cursor is, in a
   browser, a native app, a terminal or an agent's chat box. A quick tap keeps it listening until you press again. The
-  island shows the words as they're heard, and ✕ throws them away. They're recognized on this Mac. Password fields
+  island shows the words as they're heard, and ✕ stops it. They're recognized on this Mac. Password fields
   are left alone, and if the cursor has moved to another field by the time you finish, the words go on the clipboard
   instead of into the wrong place. Change the shortcut in Settings › Voice & Sound › Read Aloud.
 - **Ambient in the Share menu**: send files, photos, links and text to a paired Mac, as you would with AirDrop. Once
