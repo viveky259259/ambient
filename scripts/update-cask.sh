@@ -6,8 +6,8 @@
 # With the first cask in the tap, add `brew install --cask viveky259259/tap/ambient` to the README's Install section.
 #
 # The checksum is the GitHub release's own digest of Ambient-<version>.dmg, the same file yaml.cafe serves (the Deploy
-# site workflow checks that), so nothing is downloaded and no download is counted. The cask downloads from yaml.cafe
-# with ?ref=brew, so Homebrew installs show up under their own launch tag in scripts/downloads.sh.
+# site workflow checks that), so nothing is downloaded and no download is counted. The cask downloads from the GitHub
+# release, so Homebrew installs work even when yaml.cafe is down; scripts/downloads.sh doesn't count them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,8 +24,9 @@ cask "ambient" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  # ?ref=brew labels these downloads in yaml.cafe's counts, which store no IP address or cookie.
-  url "https://yaml.cafe/downloads/Ambient-#{version}.dmg?ref=brew"
+  # The GitHub release's own disk image, the same file yaml.cafe serves.
+  url "https://github.com/viveky259259/ambient/releases/download/v#{version}/Ambient-#{version}.dmg",
+      verified: "github.com/viveky259259/ambient/"
   name "Ambient"
   desc "Notch island, notifications and Dock glow for coding agents"
   homepage "https://yaml.cafe/"

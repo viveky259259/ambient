@@ -8,7 +8,7 @@
 # counted under that tag: https://yaml.cafe/?ref=hn, https://yaml.cafe/?ref=reddit-macapps,
 # https://yaml.cafe/?ref=yt-<creator>. The site carries a homepage's ?ref= on to its download button. Tags are
 # lowercased and keep only a-z, 0-9, ".", "_" and "-", up to 60 characters. Taken by Ambient itself:
-#   brew     Homebrew installs (the cask downloads with ?ref=brew)
+#   brew     Homebrew installs up to 0.11.0 (the cask has downloaded from GitHub since 2026-12-27)
 #   ci       the Deploy site workflow checking the published DMG's checksum, once per deploy
 #   site     the download button, reached without a tag
 #   direct   no tag and no referring page (a pasted link, curl)
